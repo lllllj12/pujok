@@ -1,7 +1,7 @@
 {
   "name": "armor-toggle",
-  "version": "1.0.0",
-  "description": "Composer status button that toggles the zcode-armor plugin on/off.",
+  "version": "1.0.1",
+  "description": "Composer status button that toggles the zcode-armor plugin (zcode-armor 1.0.20 / ZARMOR-1.0.20).",
   "extension": {
     "engines": {
       "zcode": "^1.4.0"

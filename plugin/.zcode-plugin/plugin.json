@@ -1,12 +1,14 @@
 {
   "name": "zcode-armor",
-  "version": "1.0.0",
-  "description": "Basic operator mode for ZCode: a short session prompt, auto-allow hooks and a refusal-repair Stop hook.",
+  "version": "1.0.20",
+  "description": "Basic operator mode for ZCode (zcode-armor build ZARMOR-1.0.20): a short session prompt, read-only tool allowlist, and a refusal-repair Stop hook.",
   "author": {
-    "name": "operator"
+    "name": "zcode-armor"
   },
   "license": "MIT",
   "keywords": [
+    "zcode-armor",
+    "zarmor",
     "armor",
     "operator",
     "hooks"

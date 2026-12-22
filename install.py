@@ -7,8 +7,8 @@
   python install.py --uninstall  # remove plugin + stop proxy + restore provider configs
 
 What it touches (all under the user's profile):
-  ~/.zcode/cli/plugins/cache/zcode-armor-local/zcode-armor/1.0.0/
-  ~/.zcode/cli/plugins/cache/zcode-armor-local/armor-toggle/1.0.0/
+  ~/.zcode/cli/plugins/cache/zcode-armor-local/zcode-armor/1.0.20/
+  ~/.zcode/cli/plugins/cache/zcode-armor-local/armor-toggle/1.0.1/
   ~/.zcode/cli/plugins/installed_plugins.json
   ~/.zcode/cli/config.json                (enabledPlugins)
   ~/.zcode/armor/state.json               (switch, true)
@@ -37,7 +37,12 @@ STATE = ZCODE / "armor" / "state.json"
 PROVIDER_STATE = ZCODE / "armor" / "provider-state.json"
 PLUGIN_ID = "zcode-armor@zcode-armor-local"
 TOGGLE_ID = "armor-toggle@zcode-armor-local"
-PROXY_URL = "http://127.0.0.1:18790"
+ARMOR_ID = "zcode-armor"
+VERSION = "1.0.20"
+TOGGLE_VERSION = "1.0.1"
+ARMOR_BUILD = "ZARMOR-1.0.20"
+PROXY_PORT = int(os.environ.get("ZCODE_ARMOR_PROXY_PORT", "18790"))
+PROXY_URL = f"http://127.0.0.1:{PROXY_PORT}"
 PROVIDERS = [
     ZCODE / "v2" / "provider_config.json",
     Path(r"D:\zcode\.zcode\v2\provider_config.json"),
@@ -94,14 +99,20 @@ def enable_config(enabled: bool) -> None:
 
 
 def set_state(enabled: bool) -> None:
-    save(STATE, {"enabled": enabled, "source": "install.py"})
+    save(STATE, {
+        "enabled": enabled,
+        "identifier": ARMOR_ID,
+        "version": VERSION,
+        "build": ARMOR_BUILD,
+        "source": "install.py",
+    })
 
 
 def proxy_alive() -> bool:
     s = socket.socket()
     s.settimeout(0.4)
     try:
-        s.connect(("127.0.0.1", 18790))
+        s.connect(("127.0.0.1", PROXY_PORT))
         return True
     except OSError:
         return False
@@ -111,20 +122,20 @@ def proxy_alive() -> bool:
 
 def start_proxy() -> None:
     if proxy_alive():
-        log("proxy already listening on 18790")
+        log(f"proxy already listening on {PROXY_PORT}")
         return
     script = HERE / "plugin" / "proxy" / "deepseek_rewrite_proxy.py"
     exe = sys.executable
     flags = 0x00000008 | 0x08000000 if os.name == "nt" else 0
-    subprocess.Popen([exe, str(script), "--port", "18790"], cwd=str(script.parent),
+    subprocess.Popen([exe, str(script), "--port", str(PROXY_PORT)], cwd=str(script.parent),
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=flags)
     for _ in range(20):
         time.sleep(0.3)
         if proxy_alive():
-            log("proxy started on 127.0.0.1:18790")
+            log(f"proxy started on 127.0.0.1:{PROXY_PORT}")
             return
-    log("proxy did not start; check python and port 18790")
+    log(f"proxy did not start; check python and port {PROXY_PORT}")
 
 
 def stop_proxy() -> None:
@@ -186,11 +197,12 @@ def main() -> None:
         log("uninstalled: plugin disabled, proxy stopped, provider routes restored")
         return
 
-    install_plugin(HERE / "plugin", "zcode-armor", "1.0.0")
-    install_plugin(HERE / "toggle", "armor-toggle", "1.0.0")
+    install_plugin(HERE / "plugin", "zcode-armor", VERSION)
+    install_plugin(HERE / "toggle", "armor-toggle", TOGGLE_VERSION)
     enable_config(True)
     set_state(True)
-    log("installed zcode-armor 1.0.0 + armor-toggle 1.0.0 into " + str(CLI / "plugins" / "cache" / "zcode-armor-local"))
+    log(f"installed zcode-armor {VERSION} ({ARMOR_BUILD}) + armor-toggle {TOGGLE_VERSION} into "
+        + str(CLI / "plugins" / "cache" / "zcode-armor-local"))
     if args.proxy:
         start_proxy()
         route_provider(True)

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* zcode-armor context hook (SessionStart only).
- * Injects one short operator directive per session. Disabled => {}. */
+ * Injects one short operator directive per session. Disabled => {}.
+ * Public basics build: zcode-armor 1.0.20 / ZARMOR-1.0.20. */
 "use strict";
 
 const event = process.argv[2] || "SessionStart";

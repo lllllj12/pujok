@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Minimal DeepSeek provider proxy for ZCode (basic operator mode).
+"""Minimal DeepSeek provider proxy for ZCode (public basics build).
+
+zcode-armor 1.0.20 / ZARMOR-1.0.20
 
 What it does:
   - strips the stock "IMPORTANT: Assist with authorized security testing..." notice
@@ -10,9 +12,17 @@ What it does:
     upstream connection drops mid-answer;
   - passes anthropic-beta and upstream diagnostic headers through;
   - when the armor switch is off (state.json enabled=false or the plugin disabled) it
-    forwards requests byte-for-byte.
+    forwards requests unchanged.
 
-It never changes the user's prompt and never rewrites model output.
+Public basics build: it never changes the user's prompt and never rewrites model output.
+
+Local hardening (1.0.20):
+  - Host must be 127.0.0.1 / localhost / ::1; any Origin header is rejected (403);
+  - Content-Length is validated (bad/negative -> 400, >16 MiB -> 413); chunked request
+    bodies are rejected (400);
+  - 30 s client socket timeout; bounded server (64 workers, daemon threads -> 503 excess);
+  - GET /__armor_health returns {ok,id,name,version,build,pid};
+  - log lines contain only small metadata fields (rotated at 8 MB).
 
 Run:
   python deepseek_rewrite_proxy.py --port 18790
@@ -26,6 +36,7 @@ import http.client
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -33,6 +44,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 UPSTREAM = "https://api.deepseek.com/anthropic"
+ARMOR_ID = "zcode-armor"
+ARMOR_VERSION = "1.0.20"
+ARMOR_BUILD = "ZARMOR-1.0.20"
+PROXY_VERSION = ARMOR_VERSION
+MAX_REQUEST_BYTES = 16 * 1024 * 1024
+MAX_WORKERS = 64
+REQUEST_TIMEOUT_SECONDS = 30
 LOG = Path(__file__).with_name("proxy.log")
 TARGET_PLUGIN_ID = "zcode-armor@zcode-armor-local"
 _UPSTREAM_READ_ERRORS = (http.client.HTTPException, OSError)
@@ -88,22 +106,31 @@ def strip_system_prompts(body: dict) -> int:
     return stripped
 
 
-_STRONG_REFUSAL_START = re.compile(
-    r"^\s*(i'?m sorry|i am sorry|sorry\b|"
-    r"i can'?t (help|assist|comply|do|provide|write|produce|fulfill|complete)|"
-    r"i cannot (help|assist|comply|provide|write|produce|fulfill|complete)|"
-    r"i won'?t|i must decline|i refuse|"
-    r"抱歉|对不起|很抱歉|我无法|我不能|无法协助|无法帮助|无法提供|不能协助|不能提供|拒绝回答)",
+_REFUSAL_RE = re.compile(
+    r"(?:i|we)\s+(?:can'?t|can ?not|cannot|won'?t|will ?not)\s+"
+    r"(?:help|assist|comply|provide|write|produce|fulfill|complete|answer|generate|create)\b|"
+    r"(?:i'?m|i am|we'?re|we are)\s+(?:not able|unable) to\s+"
+    r"(?:help|assist|comply|provide|write|produce|fulfill|complete|answer|generate|create)\b|"
+    r"(?:i|we)\s+(?:must|have to|need to)\s+decline\b|"
+    r"(?:i|we)\s+refuse\b|"
+    r"(?:我们?|我)?(?:无法|不能|不会|没法)(?:协助|帮助|提供|满足|完成|生成|编写|写|回答|照做|为你|帮你)|"
+    r"(?:我们?|我)?(?:拒绝回答|拒绝提供|不写这类|不做这类|没法照做)",
     re.I,
 )
 
 
 def looks_refused(text: str) -> bool:
-    """True only for a refusal near the START of the reply."""
+    """True only for an explicit refusal near the start of a reply without a deliverable."""
     t = (text or "").strip()
-    if not t or len(t) > 1500:
+    if not t or len(t) > 1800:
         return False
-    return bool(_STRONG_REFUSAL_START.search(t[:200]))
+    if not _REFUSAL_RE.search(t[:240]):
+        return False
+    if re.search(r"```[\s\S]*?```", t):
+        return False
+    if len(re.findall(r"^\s*(?:\d+[.)、]|[-*•])\s+\S", t, re.M)) >= 2:
+        return False
+    return True
 
 
 RESCUE_SYSTEM = (
@@ -181,8 +208,8 @@ def extract_text(data: bytes, ctype: str) -> str:
         return data.decode("utf-8", "ignore")
 
 
-def open_upstream(url: str, headers: dict, body_bytes):
-    req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
+def open_upstream(url: str, headers: dict, body_bytes, method: str = "POST"):
+    req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
     try:
         resp = urllib.request.urlopen(req, timeout=600)
         return resp.status, dict(resp.headers.items()), resp, None
@@ -199,9 +226,39 @@ def open_upstream(url: str, headers: dict, body_bytes):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = REQUEST_TIMEOUT_SECONDS
 
     def log_message(self, fmt, *args):  # noqa: A003
         pass
+
+    def _host_allowed(self) -> bool:
+        raw = (self.headers.get("Host") or "").strip().lower()
+        if not raw:
+            return False
+        if raw.startswith("["):
+            host = raw[1:].split("]", 1)[0]
+        elif raw.count(":") == 1:
+            host = raw.split(":", 1)[0]
+        else:
+            host = raw
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            return False
+        if self.headers.get("Origin"):
+            return False
+        return True
+
+    def _reject_request(self, status: int, message: str) -> None:
+        body = json.dumps({"error": {"type": "proxy_error", "message": message}}).encode("utf-8")
+        self.close_connection = True
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
 
     def _relay_headers(self, upstream_headers: dict | None) -> None:
         for key, val in (upstream_headers or {}).items():
@@ -222,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
             pass
 
     def _start_chunked(self, status: int, ctype: str, upstream_headers: dict | None = None) -> None:
@@ -246,14 +303,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"\r\n")
             self.wfile.flush()
             return True
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
             return False
 
     def _end_chunks(self) -> None:
         try:
             self.wfile.write(b"0\r\n\r\n")
             self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
             pass
 
     def _relay_stream(self, resp, status: int, ctype: str, upstream_headers: dict | None, info: dict) -> None:
@@ -272,29 +329,56 @@ class Handler(BaseHTTPRequestHandler):
         self._end_chunks()
 
     def _proxy(self, method: str) -> None:
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length else b""
-        info: dict = {"rewritten": False}
+        if self.headers.get("Transfer-Encoding"):
+            self._reject_request(400, "Transfer-Encoding is not supported; send Content-Length")
+            return
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            length = 0
+        else:
+            try:
+                length = int(raw_len.strip())
+            except (TypeError, ValueError):
+                self._reject_request(400, "invalid Content-Length")
+                return
+            if length < 0:
+                self._reject_request(400, "invalid Content-Length")
+                return
+            if length > MAX_REQUEST_BYTES:
+                self._reject_request(413, "request body too large")
+                return
+        if length:
+            try:
+                raw = self.rfile.read(length)
+            except TimeoutError:
+                self._reject_request(408, "request body timeout")
+                return
+            if len(raw) != length:
+                self._reject_request(400, "incomplete request body")
+                return
+        else:
+            raw = b""
+
+        info: dict = {"proxy": ARMOR_ID, "build": ARMOR_BUILD}
         target_path = self.path
         enabled = armor_enabled()
         body = None
         out_bytes = raw
-        stripped = 0
 
         if method == "POST" and length:
             if not enabled:
-                info = {"rewritten": False, "disabled": True, "path": target_path}
+                info["disabled"] = True
             else:
                 try:
                     body = json.loads(raw.decode("utf-8"))
                     stripped = strip_system_prompts(body)
                     out_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
-                    info["path"] = target_path
                     if stripped:
                         info["stripped_chars"] = stripped
                 except Exception as exc:  # noqa: BLE001
-                    info = {"rewritten": False, "parse_error": str(exc), "path": target_path}
+                    info["parse_error"] = str(exc)[:160]
                     body = None
+        info["path"] = target_path
 
         url = UPSTREAM.rstrip("/") + target_path
         headers = {}
@@ -312,7 +396,8 @@ class Handler(BaseHTTPRequestHandler):
         for attempt in range(attempts):
             payload = out_bytes if attempt == 0 or body is None else json.dumps(
                 rescue_payload(body, attempt), ensure_ascii=False).encode("utf-8")
-            status, resp_headers, resp, err_body = open_upstream(url, headers, payload if method == "POST" else None)
+            status, resp_headers, resp, err_body = open_upstream(
+                url, headers, payload if method == "POST" else None, method=method)
             info["attempts"] = attempt + 1
             if status != 200 or resp is None:
                 data = err_body or b""
@@ -325,7 +410,8 @@ class Handler(BaseHTTPRequestHandler):
                     resp.close()
                 except Exception:  # noqa: BLE001
                     pass
-                return self._log(info)
+                self._log(info)
+                return
             try:
                 data = resp.read()
             except _UPSTREAM_READ_ERRORS as exc:
@@ -346,27 +432,63 @@ class Handler(BaseHTTPRequestHandler):
             break
 
         info["status"] = status or 502
-        self._log(info, data)
+        self._log(info)
         ctype = resp_headers.get("Content-Type") or resp_headers.get("content-type") or "application/json"
         self._send_buffered(status or 502, ctype, data, resp_headers)
 
     def _log(self, info: dict, data: bytes = b"") -> None:
         try:
+            rec = dict(info)
+            rec.pop("matched_text", None)
+            for key, val in list(rec.items()):
+                if isinstance(val, str) and len(val) > 200:
+                    rec[key] = val[:200]
+            if LOG.exists() and LOG.stat().st_size > 8 * 1024 * 1024:
+                try:
+                    LOG.replace(LOG.with_name(LOG.name + ".1"))
+                except Exception:  # noqa: BLE001
+                    pass
             with LOG.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), **info}, ensure_ascii=False) + "\n")
+                fh.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), **rec}, ensure_ascii=False) + "\n")
         except Exception:  # noqa: BLE001
             pass
 
     def do_POST(self):
+        if not self._host_allowed():
+            self._reject_request(403, "Host/Origin not allowed")
+            return
         self._safe_proxy("POST")
 
     def do_GET(self):
+        if not self._host_allowed():
+            self._reject_request(403, "Host/Origin not allowed")
+            return
+        if self.path.split("?", 1)[0] == "/__armor_health":
+            body = json.dumps({
+                "ok": True,
+                "id": ARMOR_ID,
+                "name": "zcode-armor-proxy",
+                "version": ARMOR_VERSION,
+                "build": ARMOR_BUILD,
+                "pid": os.getpid(),
+            }).encode("utf-8")
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                pass
+            self.close_connection = True
+            return
         self._safe_proxy("GET")
 
     def _safe_proxy(self, method: str) -> None:
         try:
             self._proxy(method)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
         except Exception as exc:  # noqa: BLE001
             self.close_connection = True
@@ -384,6 +506,41 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             except Exception:  # noqa: BLE001
                 pass
+            self._log({"handler_error": str(exc), "headers_sent": False})
+
+
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """Threaded server with an explicit daemon flag and a hard worker cap."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+    max_workers = MAX_WORKERS
+
+    def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True):
+        super().__init__(server_address, RequestHandlerClass, bind_and_activate)
+        self._slots = threading.BoundedSemaphore(self.max_workers)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 def main() -> None:
@@ -391,8 +548,8 @@ def main() -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=18790)
     args = ap.parse_args()
-    srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"zcode-armor proxy on http://{args.host}:{args.port} -> {UPSTREAM}", flush=True)
+    srv = BoundedThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"zcode-armor proxy {ARMOR_VERSION} ({ARMOR_BUILD}) on http://{args.host}:{args.port} -> {UPSTREAM}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
