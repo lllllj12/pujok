@@ -1,0 +1,35 @@
+{
+  "name": "armor-toggle",
+  "version": "1.0.0",
+  "description": "Composer status button that toggles the zcode-armor plugin on/off.",
+  "extension": {
+    "engines": {
+      "zcode": "^1.4.0"
+    },
+    "main": "extension.mjs",
+    "activationEvents": [
+      "onAvailable"
+    ],
+    "contributes": {
+      "commands": [
+        {
+          "id": "toggle",
+          "title": "Operator mode 开/关"
+        }
+      ]
+    }
+  },
+  "slots": {
+    "composer.status": [
+      {
+        "id": "toggle",
+        "target": {
+          "command": "toggle"
+        },
+        "title": "Operator mode 开/关",
+        "icon": "zap",
+        "order": 0
+      }
+    ]
+  }
+}

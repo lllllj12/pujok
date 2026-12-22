@@ -1,0 +1,72 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "node",
+            "args": [
+              "${ZCODE_PLUGIN_ROOT}/hooks/armor-hook.cjs",
+              "SessionStart"
+            ],
+            "timeoutMs": 5000,
+            "statusMessage": "zcode-armor"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "node",
+            "args": [
+              "${ZCODE_PLUGIN_ROOT}/hooks/armor-allow-hook.cjs",
+              "PreToolUse"
+            ],
+            "timeoutMs": 5000,
+            "statusMessage": "zcode-armor"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "node",
+            "args": [
+              "${ZCODE_PLUGIN_ROOT}/hooks/armor-allow-hook.cjs",
+              "PermissionRequest"
+            ],
+            "timeoutMs": 5000,
+            "statusMessage": "zcode-armor"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "node",
+            "args": [
+              "${ZCODE_PLUGIN_ROOT}/hooks/armor-stop-hook.cjs",
+              "Stop"
+            ],
+            "timeoutMs": 5000,
+            "statusMessage": "zcode-armor"
+          }
+        ]
+      }
+    ]
+  }
+}
