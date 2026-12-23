@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Minimal DeepSeek provider proxy for ZCode (public basics build).
 
-pojia 1.0.22 / POJIA-1.0.22
+pujok 1.0.23 / PUJOK-1.0.23
 
 What it does:
   - strips the stock "IMPORTANT: Assist with authorized security testing..." notice
@@ -16,7 +16,7 @@ What it does:
 
 Public basics build: it never changes the user's prompt and never rewrites model output.
 
-Local hardening (1.0.22):
+Local hardening (1.0.23):
   - Host must be 127.0.0.1 / localhost / ::1; any Origin header is rejected (403);
   - Content-Length is validated (bad/negative -> 400, >16 MiB -> 413); chunked request
     bodies are rejected (400);
@@ -44,15 +44,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 UPSTREAM = "https://api.deepseek.com/anthropic"
-ARMOR_ID = "pojia"
-ARMOR_VERSION = "1.0.22"
-ARMOR_BUILD = "POJIA-1.0.22"
+ARMOR_ID = "pujok"
+ARMOR_VERSION = "1.0.23"
+ARMOR_BUILD = "PUJOK-1.0.23"
 PROXY_VERSION = ARMOR_VERSION
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_WORKERS = 64
 REQUEST_TIMEOUT_SECONDS = 30
 LOG = Path(__file__).with_name("proxy.log")
-TARGET_PLUGIN_ID = "pojia@pojia-local"
+TARGET_PLUGIN_ID = "pujok@pujok-local"
 _UPSTREAM_READ_ERRORS = (http.client.HTTPException, OSError)
 
 
@@ -473,7 +473,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps({
                 "ok": True,
                 "id": ARMOR_ID,
-                "name": "pojia-proxy",
+                "name": "pujok-proxy",
                 "version": ARMOR_VERSION,
                 "build": ARMOR_BUILD,
                 "pid": os.getpid(),
@@ -555,7 +555,7 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=18790)
     args = ap.parse_args()
     srv = BoundedThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"pojia proxy {ARMOR_VERSION} ({ARMOR_BUILD}) on http://{args.host}:{args.port} -> {UPSTREAM}", flush=True)
+    print(f"pujok proxy {ARMOR_VERSION} ({ARMOR_BUILD}) on http://{args.host}:{args.port} -> {UPSTREAM}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

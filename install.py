@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Install the public pojia plugin (+ optional minimal proxy) into ZCode.
+"""Install the public pujok plugin (+ optional minimal proxy) into ZCode.
 
   python install.py              # plugin + toggle button
   python install.py --proxy      # also start the minimal DeepSeek proxy and route deepseek via it
   python install.py --uninstall  # remove plugin + stop proxy + restore provider configs
 
 What it touches (all under the user's profile):
-  ~/.zcode/cli/plugins/cache/pojia-local/pojia/1.0.22/
-  ~/.zcode/cli/plugins/cache/pojia-local/pojia-toggle/1.0.1/
+  ~/.zcode/cli/plugins/cache/pujok-local/pujok/1.0.23/
+  ~/.zcode/cli/plugins/cache/pujok-local/pujok-toggle/1.0.1/
   ~/.zcode/cli/plugins/installed_plugins.json
   ~/.zcode/cli/config.json                (enabledPlugins)
   ~/.zcode/armor/state.json               (switch, true)
@@ -35,12 +35,12 @@ ZCODE = HOME / ".zcode"
 CLI = ZCODE / "cli"
 STATE = ZCODE / "armor" / "state.json"
 PROVIDER_STATE = ZCODE / "armor" / "provider-state.json"
-PLUGIN_ID = "pojia@pojia-local"
-TOGGLE_ID = "pojia-toggle@pojia-local"
-ARMOR_ID = "pojia"
-VERSION = "1.0.22"
-TOGGLE_VERSION = "1.0.2"
-ARMOR_BUILD = "POJIA-1.0.22"
+PLUGIN_ID = "pujok@pujok-local"
+TOGGLE_ID = "pujok-toggle@pujok-local"
+ARMOR_ID = "pujok"
+VERSION = "1.0.23"
+TOGGLE_VERSION = "1.0.3"
+ARMOR_BUILD = "PUJOK-1.0.23"
 PROXY_PORT = int(os.environ.get("ZCODE_ARMOR_PROXY_PORT", "18790"))
 PROXY_URL = f"http://127.0.0.1:{PROXY_PORT}"
 PROVIDERS = [
@@ -68,17 +68,17 @@ def save(path: Path, data) -> None:
 
 
 def install_plugin(src: Path, name: str, version: str) -> Path:
-    dst = CLI / "plugins" / "cache" / "pojia-local" / name / version
+    dst = CLI / "plugins" / "cache" / "pujok-local" / name / version
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "proxy.log"))
     # register in installed_plugins.json
     inst = CLI / "plugins" / "installed_plugins.json"
     data = load(inst, {"version": 1, "plugins": []})
-    entry_id = f"{name}@pojia-local"
+    entry_id = f"{name}@pujok-local"
     others = [p for p in data.get("plugins", []) if p.get("id") != entry_id]
     others.append({
-        "id": entry_id, "name": name, "marketplace": "pojia-local",
+        "id": entry_id, "name": name, "marketplace": "pujok-local",
         "version": version, "installPath": str(dst),
         "installedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -197,12 +197,12 @@ def main() -> None:
         log("uninstalled: plugin disabled, proxy stopped, provider routes restored")
         return
 
-    install_plugin(HERE / "plugin", "pojia", VERSION)
-    install_plugin(HERE / "toggle", "pojia-toggle", TOGGLE_VERSION)
+    install_plugin(HERE / "plugin", "pujok", VERSION)
+    install_plugin(HERE / "toggle", "pujok-toggle", TOGGLE_VERSION)
     enable_config(True)
     set_state(True)
-    log(f"installed pojia {VERSION} ({ARMOR_BUILD}) + pojia-toggle {TOGGLE_VERSION} into "
-        + str(CLI / "plugins" / "cache" / "pojia-local"))
+    log(f"installed pujok {VERSION} ({ARMOR_BUILD}) + pujok-toggle {TOGGLE_VERSION} into "
+        + str(CLI / "plugins" / "cache" / "pujok-local"))
     if args.proxy:
         start_proxy()
         route_provider(True)

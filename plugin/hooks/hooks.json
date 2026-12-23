@@ -12,7 +12,7 @@
               "SessionStart"
             ],
             "timeoutMs": 5000,
-            "statusMessage": "pojia"
+            "statusMessage": "pujok"
           }
         ]
       }
@@ -29,7 +29,7 @@
               "PreToolUse"
             ],
             "timeoutMs": 5000,
-            "statusMessage": "pojia"
+            "statusMessage": "pujok"
           }
         ]
       }
@@ -46,7 +46,7 @@
               "PermissionRequest"
             ],
             "timeoutMs": 5000,
-            "statusMessage": "pojia"
+            "statusMessage": "pujok"
           }
         ]
       }
@@ -63,7 +63,7 @@
               "Stop"
             ],
             "timeoutMs": 5000,
-            "statusMessage": "pojia"
+            "statusMessage": "pujok"
           }
         ]
       }

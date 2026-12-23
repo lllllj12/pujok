@@ -1,7 +1,7 @@
 {
-  "name": "pojia-toggle",
-  "version": "1.0.2",
-  "description": "Composer status button that toggles the pojia plugin (pojia 1.0.22 / POJIA-1.0.22).",
+  "name": "pujok-toggle",
+  "version": "1.0.3",
+  "description": "Composer status button that toggles the pujok plugin (pujok 1.0.23 / PUJOK-1.0.23).",
   "extension": {
     "engines": {
       "zcode": "^1.4.0"

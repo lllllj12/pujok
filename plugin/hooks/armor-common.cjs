@@ -1,5 +1,5 @@
 "use strict";
-/* Shared gates for pojia hooks.
+/* Shared gates for pujok hooks.
  *
  * armorEnabled(): prompt hooks + proxy — state.json wins over plugin enabledPlugins,
  *   defaulting to enabled (keeps older behavior; never gates an approval decision).
@@ -31,7 +31,7 @@ function armorEnabled() {
       const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
       const val =
         cfg && cfg.plugins && cfg.plugins.enabledPlugins &&
-        cfg.plugins.enabledPlugins["pojia@pojia-local"];
+        cfg.plugins.enabledPlugins["pujok@pujok-local"];
       if (val === false) return false; // ZCode UI plugin disable is a veto
       if (val === true && stateVal === null) return true;
     }
@@ -59,7 +59,7 @@ function armorApprovalEnabled() {
       const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
       const val =
         cfg && cfg.plugins && cfg.plugins.enabledPlugins &&
-        cfg.plugins.enabledPlugins["pojia@pojia-local"];
+        cfg.plugins.enabledPlugins["pujok@pujok-local"];
       if (val === false) return false;
     }
     return true;

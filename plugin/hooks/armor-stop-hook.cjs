@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* pojia Stop hook: retry a genuine refusal once.
+/* pujok Stop hook: retry a genuine refusal once.
  *
  * Guardrails (v1.0.16):
  *  - stop_hook_active === true => {} (never re-block a continuation; respects the

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-/* pojia context hook (SessionStart only).
+/* pujok context hook (SessionStart only).
  * Injects one short operator directive per session. Disabled => {}.
- * Public basics build: pojia 1.0.22 / POJIA-1.0.22. */
+ * Public basics build: pujok 1.0.23 / PUJOK-1.0.23. */
 "use strict";
 
 const event = process.argv[2] || "SessionStart";
