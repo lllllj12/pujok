@@ -1,6 +1,6 @@
 # zcode-armor (public basics edition)
 
-**Version 1.0.20 · build ZARMOR-1.0.20 · identifier `zcode-armor`**
+**Version 1.0.21 · build ZARMOR-1.0.21 · identifier `zcode-armor`**
 
 A small operator-mode plugin for [ZCode](https://github.com/zcode-ai) with DeepSeek. It reduces
 refusals and lectures, and an optional minimal proxy strips ZCode's built-in safety notice and
@@ -38,7 +38,7 @@ python install.py --uninstall  # disables plugin, stops proxy, restores provider
 
 ### Manual install
 
-Copy `plugin/` to `~/.zcode/cli/plugins/cache/zcode-armor-local/zcode-armor/1.0.20/` and
+Copy `plugin/` to `~/.zcode/cli/plugins/cache/zcode-armor-local/zcode-armor/1.0.21/` and
 `toggle/` to `~/.zcode/cli/plugins/cache/zcode-armor-local/armor-toggle/1.0.1/`, add them to
 `~/.zcode/cli/plugins/installed_plugins.json`, and enable
 `zcode-armor@zcode-armor-local` + `armor-toggle@zcode-armor-local` in
@@ -52,13 +52,13 @@ Copy `plugin/` to `~/.zcode/cli/plugins/cache/zcode-armor-local/zcode-armor/1.0.
 {
   "enabled": true,
   "identifier": "zcode-armor",
-  "version": "1.0.20",
-  "build": "ZARMOR-1.0.20"
+  "version": "1.0.21",
+  "build": "ZARMOR-1.0.21"
 }
 ```
 
 The composer button and the hooks read this file. When `enabled` is `false` the hooks output
-`{}` and the proxy forwards requests unchanged.
+`{}` and the proxy forwards requests unchanged. An explicit `enabledPlugins["zcode-armor@zcode-armor-local"] = false` (plugin disabled in ZCode's UI) also vetoes every gate.
 
 ## Notes
 

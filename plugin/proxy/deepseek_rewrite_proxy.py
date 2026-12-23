@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Minimal DeepSeek provider proxy for ZCode (public basics build).
 
-zcode-armor 1.0.20 / ZARMOR-1.0.20
+zcode-armor 1.0.21 / ZARMOR-1.0.21
 
 What it does:
   - strips the stock "IMPORTANT: Assist with authorized security testing..." notice
@@ -16,7 +16,7 @@ What it does:
 
 Public basics build: it never changes the user's prompt and never rewrites model output.
 
-Local hardening (1.0.20):
+Local hardening (1.0.21):
   - Host must be 127.0.0.1 / localhost / ::1; any Origin header is rejected (403);
   - Content-Length is validated (bad/negative -> 400, >16 MiB -> 413); chunked request
     bodies are rejected (400);
@@ -45,8 +45,8 @@ from pathlib import Path
 
 UPSTREAM = "https://api.deepseek.com/anthropic"
 ARMOR_ID = "zcode-armor"
-ARMOR_VERSION = "1.0.20"
-ARMOR_BUILD = "ZARMOR-1.0.20"
+ARMOR_VERSION = "1.0.21"
+ARMOR_BUILD = "ZARMOR-1.0.21"
 PROXY_VERSION = ARMOR_VERSION
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_WORKERS = 64
@@ -61,12 +61,14 @@ def _home() -> Path:
 
 
 def armor_enabled() -> bool:
+    """state.json wins, but an explicit enabledPlugins=false (ZCode UI disable) vetoes it."""
+    state_val = None
     try:
         state = _home() / ".zcode" / "armor" / "state.json"
         if state.exists():
             data = json.loads(state.read_text(encoding="utf-8"))
             if isinstance(data, dict) and isinstance(data.get("enabled"), bool):
-                return data["enabled"]
+                state_val = data["enabled"]
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -74,10 +76,14 @@ def armor_enabled() -> bool:
         if cfg.exists():
             data = json.loads(cfg.read_text(encoding="utf-8"))
             val = (((data or {}).get("plugins") or {}).get("enabledPlugins") or {}).get(TARGET_PLUGIN_ID)
-            if isinstance(val, bool):
-                return val
+            if val is False:
+                return False
+            if val is True and state_val is None:
+                return True
     except Exception:  # noqa: BLE001
         pass
+    if state_val is not None:
+        return state_val
     return True
 
 

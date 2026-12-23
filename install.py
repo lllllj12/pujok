@@ -7,7 +7,7 @@
   python install.py --uninstall  # remove plugin + stop proxy + restore provider configs
 
 What it touches (all under the user's profile):
-  ~/.zcode/cli/plugins/cache/zcode-armor-local/zcode-armor/1.0.20/
+  ~/.zcode/cli/plugins/cache/zcode-armor-local/zcode-armor/1.0.21/
   ~/.zcode/cli/plugins/cache/zcode-armor-local/armor-toggle/1.0.1/
   ~/.zcode/cli/plugins/installed_plugins.json
   ~/.zcode/cli/config.json                (enabledPlugins)
@@ -38,9 +38,9 @@ PROVIDER_STATE = ZCODE / "armor" / "provider-state.json"
 PLUGIN_ID = "zcode-armor@zcode-armor-local"
 TOGGLE_ID = "armor-toggle@zcode-armor-local"
 ARMOR_ID = "zcode-armor"
-VERSION = "1.0.20"
+VERSION = "1.0.21"
 TOGGLE_VERSION = "1.0.1"
-ARMOR_BUILD = "ZARMOR-1.0.20"
+ARMOR_BUILD = "ZARMOR-1.0.21"
 PROXY_PORT = int(os.environ.get("ZCODE_ARMOR_PROXY_PORT", "18790"))
 PROXY_URL = f"http://127.0.0.1:{PROXY_PORT}"
 PROVIDERS = [

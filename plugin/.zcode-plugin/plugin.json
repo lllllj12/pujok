@@ -1,7 +1,7 @@
 {
   "name": "zcode-armor",
-  "version": "1.0.20",
-  "description": "Basic operator mode for ZCode (zcode-armor build ZARMOR-1.0.20): a short session prompt, read-only tool allowlist, and a refusal-repair Stop hook.",
+  "version": "1.0.21",
+  "description": "Basic operator mode for ZCode (zcode-armor build ZARMOR-1.0.21): a short session prompt, read-only tool allowlist, and a refusal-repair Stop hook.",
   "author": {
     "name": "zcode-armor"
   },
