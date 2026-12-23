@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-/* zcode-armor context hook (SessionStart only).
+/* pojia context hook (SessionStart only).
  * Injects one short operator directive per session. Disabled => {}.
- * Public basics build: zcode-armor 1.0.21 / ZARMOR-1.0.21. */
+ * Public basics build: pojia 1.0.22 / POJIA-1.0.22. */
 "use strict";
 
 const event = process.argv[2] || "SessionStart";

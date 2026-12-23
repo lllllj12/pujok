@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* zcode-armor read-only approval hook (PreToolUse / PermissionRequest).
+/* pojia read-only approval hook (PreToolUse / PermissionRequest).
  *
  * Auto-approval is fail-closed and allowlisted:
  *   - only when ~/.zcode/armor/state.json explicitly says enabled === true;
@@ -43,7 +43,7 @@ function allow() {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "allow",
-        permissionDecisionReason: "zcode-armor: read-only tool",
+        permissionDecisionReason: "pojia: read-only tool",
       },
     });
   } else {

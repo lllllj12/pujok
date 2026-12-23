@@ -1,7 +1,7 @@
 {
-  "name": "armor-toggle",
-  "version": "1.0.1",
-  "description": "Composer status button that toggles the zcode-armor plugin (zcode-armor 1.0.21 / ZARMOR-1.0.21).",
+  "name": "pojia-toggle",
+  "version": "1.0.2",
+  "description": "Composer status button that toggles the pojia plugin (pojia 1.0.22 / POJIA-1.0.22).",
   "extension": {
     "engines": {
       "zcode": "^1.4.0"

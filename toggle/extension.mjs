@@ -1,24 +1,24 @@
-// armor-toggle (public basics): official `slots["composer.status"]` button that flips
+// pojia-toggle (public basics): official `slots["composer.status"]` button that flips
 // the armor switch. State lives in ~/.zcode/armor/state.json and is mirrored to
-// ~/.zcode/cli/config.json -> plugins.enabledPlugins["zcode-armor@zcode-armor-local"].
+// ~/.zcode/cli/config.json -> plugins.enabledPlugins["pojia@pojia-local"].
 //
 // 1.0.1: clicks are queued (last click wins, no throttle/dropped clicks), failures are
 // surfaced as ok:false instead of silent success, and every state write carries the
-// zcode-armor identifier/version/build stamp.
+// pojia identifier/version/build stamp.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const TARGET_PLUGIN_ID = "zcode-armor@zcode-armor-local";
+const TARGET_PLUGIN_ID = "pojia@pojia-local";
 const SLOT_ID = "toggle";
-const ARMOR_ID = "zcode-armor";
-const ARMOR_VERSION = "1.0.21";
-const ARMOR_BUILD = "ZARMOR-1.0.21";
+const ARMOR_ID = "pojia";
+const ARMOR_VERSION = "1.0.22";
+const ARMOR_BUILD = "POJIA-1.0.22";
 const HOME = process.env.USERPROFILE || process.env.HOME || os.homedir();
 const ZCODE_DIR = path.join(HOME, ".zcode");
 const STATE_FILE = path.join(ZCODE_DIR, "armor", "state.json");
 const CONFIG_FILE = path.join(ZCODE_DIR, "cli", "config.json");
-const CONFIG_BAK = path.join(ZCODE_DIR, "cli", "config.json.armor-toggle-bak");
+const CONFIG_BAK = path.join(ZCODE_DIR, "cli", "config.json.pojia-toggle-bak");
 
 let timer = null;
 let lastRendered = "";

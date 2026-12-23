@@ -1,14 +1,13 @@
 {
-  "name": "zcode-armor",
-  "version": "1.0.21",
-  "description": "Basic operator mode for ZCode (zcode-armor build ZARMOR-1.0.21): a short session prompt, read-only tool allowlist, and a refusal-repair Stop hook.",
+  "name": "pojia",
+  "version": "1.0.22",
+  "description": "Basic operator mode for ZCode (pojia build POJIA-1.0.22): a short session prompt, read-only tool allowlist, and a refusal-repair Stop hook.",
   "author": {
-    "name": "zcode-armor"
+    "name": "pojia"
   },
   "license": "MIT",
   "keywords": [
-    "zcode-armor",
-    "zarmor",
+    "pojia",
     "armor",
     "operator",
     "hooks"
