@@ -1,5 +1,11 @@
 // Restore only known Purge rewrites of ordinary message delivery. No profile,
 // prompt, permissions, or live Agent state is read or written by this module.
+import { flexCount } from "./anchor-flex.js";
+
+// 宿主缩进漂移（tab→空格）时，原生结构的判定仍应成立：精确包含或空白归一化命中。
+function containsFlex(hay, needle) {
+  return hay.includes(needle) || flexCount(hay, needle) > 0;
+}
 export const NATIVE_QUEUE_GUARD =
   '\t\tif (request.action.kind === "steer" && (target !== "next-turn" || agent.status !== "running")) throw new RemoteError("session/steer-unavailable", "current turn no longer accepts steering", { itemId: request.itemId });';
 export const NATIVE_PROMPT =
@@ -55,13 +61,13 @@ export function nativeSteeringRestored(text) {
   if (STEERING_RESTORE_PATCH.forbid.some((marker) => source.includes(marker)))
     return false;
   const controller = source.includes("async updateQueue(");
-  const loop = source.includes("\tsteer(input) {");
+  const loop = containsFlex(source, "\tsteer(input) {");
   if (!controller && !loop) return false;
   return (
     (!controller ||
       [NATIVE_QUEUE_GUARD, NATIVE_PROMPT, NATIVE_QUEUE_CASE].every((part) =>
-        source.includes(part),
+        containsFlex(source, part),
       )) &&
-    (!loop || source.includes(NATIVE_STEER))
+    (!loop || containsFlex(source, NATIVE_STEER))
   );
 }

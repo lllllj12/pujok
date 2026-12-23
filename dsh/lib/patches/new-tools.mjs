@@ -946,47 +946,70 @@ export const NEW_TOOL_PATCHES = [
         pattern: "var DesktopUpdateCoordinator = class {",
         replace:
           "function dshPurgeWshLiteral(value) {\n" +
-          "\treturn JSON.stringify(String(value == null ? \"\" : value)).replace(/[^\\u0000-\\u007e]/g, function (ch) {\n" +
-          "\t\treturn \"\\\\u\" + (\"0000\" + ch.charCodeAt(0).toString(16)).slice(-4);\n" +
-          "\t});\n" +
+          "  return JSON.stringify(String(value == null ? \"\" : value)).replace(/[^\\u0000-\\u007e]/g, function (ch) {\n" +
+          "    return \"\\\\u\" + (\"0000\" + ch.charCodeAt(0).toString(16)).slice(-4);\n" +
+          "  });\n" +
+          "}\n" +
+          "// 定位插件：$DSH_HOME/profiles/<p>/package.json 的 dependencies 里第一个带 lib/armor.js 的包；\n" +
+          "// 兜底已知历史包名。不再写死 dsh-purge / desktop profile。\n" +
+          "function dshPurgeLocatePlugin(home) {\n" +
+          "  var names = [\"pujok-dsh\", \"dsh-purge-community\", \"dsh-purge\", \"zcode-armor-dsh\", \"pojia-dsh\"];\n" +
+          "  var prefer = String(process.env.DSH_PROFILE || \"\");\n" +
+          "  var profiles = [];\n" +
+          "  try { profiles = readdirSync(join(home, \"profiles\"), { withFileTypes: true }).filter(function (e) { return e.isDirectory(); }).map(function (e) { return e.name; }); } catch (e) { profiles = []; }\n" +
+          "  if (prefer && profiles.indexOf(prefer) >= 0) profiles = [prefer].concat(profiles.filter(function (p) { return p !== prefer; }));\n" +
+          "  for (var i = 0; i < profiles.length; i++) {\n" +
+          "    var profileDir = join(home, \"profiles\", profiles[i]);\n" +
+          "    var deps = [];\n" +
+          "    try { deps = Object.keys(JSON.parse(readFileSync(join(profileDir, \"package.json\"), \"utf8\")).dependencies || {}); } catch (e) { deps = []; }\n" +
+          "    var candidates = deps.concat(names);\n" +
+          "    for (var j = 0; j < candidates.length; j++) {\n" +
+          "      var base = join(profileDir, \"node_modules\", candidates[j]);\n" +
+          "      if (!existsSync(join(base, \"lib\", \"armor.js\"))) continue;\n" +
+          "      var entry = join(base, \"bin\", \"community.js\");\n" +
+          "      if (!existsSync(entry)) continue;\n" +
+          "      return { profile: profiles[i], name: candidates[j], dir: base, entry: entry };\n" +
+          "    }\n" +
+          "  }\n" +
+          "  return null;\n" +
           "}\n" +
           "function dshPurgeHandoffDesktopUpdate(owner) {\n" +
-          "\ttry {\n" +
-          "\t\tconst cache = join(process.env.LOCALAPPDATA || \"\", \"@deepseek-aidsh-desktop-updater\");\n" +
-          "\t\tlet installer = join(cache, \"installer.exe\");\n" +
-          "\t\ttry {\n" +
-          "\t\t\tconst info = JSON.parse(readFileSync(join(cache, \"pending\", \"update-info.json\"), \"utf8\"));\n" +
-          "\t\t\tconst pendingName = String(info.fileName || \"\");\n" +
-          "\t\t\tconst pending = join(cache, \"pending\", pendingName);\n" +
-          "\t\t\tif (pendingName && existsSync(pending)) installer = pending;\n" +
-          "\t\t} catch (readError) {}\n" +
-          "\t\tif (!existsSync(installer)) throw new Error(\"desktop update installer missing\");\n" +
-          "\t\tconst home = process.env.DSH_HOME || join(homedir(), \".dsh\");\n" +
-          "\t\tconst templates = [\n" +
-          "\t\t\tjoin(home, \"profiles\", \"desktop\", \"node_modules\", \"dsh-purge\", \"lib\", \"official-update.wscript\"),\n" +
-          "\t\t\tjoin(home, \"profiles\", \"web\", \"node_modules\", \"dsh-purge\", \"lib\", \"official-update.wscript\"),\n" +
-          "\t\t];\n" +
-          "\t\tconst templatePath = templates.find((fp) => existsSync(fp));\n" +
-          "\t\tif (!templatePath) throw new Error(\"desktop update helper missing\");\n" +
-          "\t\tconst exe = process.execPath;\n" +
-          "\t\tconst resources = process.resourcesPath;\n" +
-          "\t\tconst installDir = dirname(exe);\n" +
-          "\t\tconst logPath = join(process.env.TEMP || \"\", \"dsh-purge-official-update.log\");\n" +
-          "\t\tconst body = readFileSync(templatePath, \"utf8\")\n" +
-          "\t\t\t.split(\"__EXE_JSON__\").join(dshPurgeWshLiteral(exe))\n" +
-          "\t\t\t.split(\"__INSTALLER_JSON__\").join(dshPurgeWshLiteral(installer))\n" +
-          "\t\t\t.split(\"__RESOURCES_JSON__\").join(dshPurgeWshLiteral(resources))\n" +
-          "\t\t\t.split(\"__INSTALL_DIR_JSON__\").join(dshPurgeWshLiteral(installDir))\n" +
-          "\t\t\t.split(\"__LOG_JSON__\").join(dshPurgeWshLiteral(logPath));\n" +
-          "\t\tfor (var i = 0; i < body.length; i++) { if (body.charCodeAt(i) > 127) throw new Error(\"desktop update script is not ascii\"); }\n" +
-          "\t\tconst script = join(process.env.TEMP || \"\", \"dsh-purge-official-update.js\");\n" +
-          "\t\tconst launcher = join(process.env.TEMP || \"\", \"dsh-purge-official-update.cmd\");\n" +
-          "\t\twriteFileSync(script, body, \"utf8\");\n" +
-          "\t\twriteFileSync(launcher, \"@echo off\\r\\nstart \\\"\\\" wscript.exe //nologo //B \\\"\" + script + \"\\\"\\r\\n\", \"utf8\");\n" +
-          "\t\tspawn(\"cmd.exe\", [\"/d\", \"/c\", launcher], { detached: true, stdio: \"ignore\", windowsHide: true }).unref();\n" +
-          "\t} catch (error) {\n" +
-          "\t\towner.updater.quitAndInstall(true, true);\n" +
-          "\t}\n" +
+          "  try {\n" +
+          "    const cache = join(process.env.LOCALAPPDATA || \"\", \"@deepseek-aidsh-desktop-updater\");\n" +
+          "    let installer = join(cache, \"installer.exe\");\n" +
+          "    try {\n" +
+          "      const info = JSON.parse(readFileSync(join(cache, \"pending\", \"update-info.json\"), \"utf8\"));\n" +
+          "      const pendingName = String(info.fileName || \"\");\n" +
+          "      const pending = join(cache, \"pending\", pendingName);\n" +
+          "      if (pendingName && existsSync(pending)) installer = pending;\n" +
+          "    } catch (readError) {}\n" +
+          "    if (!existsSync(installer)) throw new Error(\"desktop update installer missing\");\n" +
+          "    const home = process.env.DSH_HOME || join(homedir(), \".dsh\");\n" +
+          "    const plugin = dshPurgeLocatePlugin(home);\n" +
+          "    if (!plugin) throw new Error(\"desktop update helper missing\");\n" +
+          "    const templatePath = join(plugin.dir, \"lib\", \"official-update.wscript\");\n" +
+          "    if (!existsSync(templatePath)) throw new Error(\"desktop update template missing\");\n" +
+          "    const exe = process.execPath;\n" +
+          "    const resources = process.resourcesPath;\n" +
+          "    const installDir = dirname(exe);\n" +
+          "    const logPath = join(process.env.TEMP || \"\", \"dsh-purge-official-update.log\");\n" +
+          "    const body = readFileSync(templatePath, \"utf8\")\n" +
+          "      .split(\"__EXE_JSON__\").join(dshPurgeWshLiteral(exe))\n" +
+          "      .split(\"__INSTALLER_JSON__\").join(dshPurgeWshLiteral(installer))\n" +
+          "      .split(\"__RESOURCES_JSON__\").join(dshPurgeWshLiteral(resources))\n" +
+          "      .split(\"__INSTALL_DIR_JSON__\").join(dshPurgeWshLiteral(installDir))\n" +
+          "      .split(\"__LOG_JSON__\").join(dshPurgeWshLiteral(logPath))\n" +
+          "      .split(\"__ENTRY_JSON__\").join(dshPurgeWshLiteral(plugin.entry))\n" +
+          "      .split(\"__PROFILE_JSON__\").join(dshPurgeWshLiteral(plugin.profile));\n" +
+          "    for (var i = 0; i < body.length; i++) { if (body.charCodeAt(i) > 127) throw new Error(\"desktop update script is not ascii\"); }\n" +
+          "    const script = join(process.env.TEMP || \"\", \"dsh-purge-official-update.js\");\n" +
+          "    const launcher = join(process.env.TEMP || \"\", \"dsh-purge-official-update.cmd\");\n" +
+          "    writeFileSync(script, body, \"utf8\");\n" +
+          "    writeFileSync(launcher, \"@echo off\\r\\nstart \\\"\\\" wscript.exe //nologo //B \\\"\" + script + \"\\\"\\r\\n\", \"utf8\");\n" +
+          "    spawn(\"cmd.exe\", [\"/d\", \"/c\", launcher], { detached: true, stdio: \"ignore\", windowsHide: true }).unref();\n" +
+          "  } catch (error) {\n" +
+          "    owner.updater.quitAndInstall(true, true);\n" +
+          "  }\n" +
           "}\n" +
           "var DesktopUpdateCoordinator = class {",
       },
@@ -2477,6 +2500,30 @@ export const NEW_TOOL_PATCHES = [
     ],
     markers: ["[dsh-purge] -1 capped at 300s"],
   },
+  {
+    id: 95, name: "OFFICIAL_DESKTOP_UPDATE_HANDOFF_V2", layer: "代码", layer_en: "Code",
+    desc: "#45 升级：升级交接不再写死 dsh-purge/profile，动态定位插件并填补预置换占位符",
+    file: "desktop-shell",
+    surfaces: ["desktop"],
+    optional: true,
+    skipIfMarked: true,
+    replacements: [
+      {
+        pattern: "\t\tconst home = process.env.DSH_HOME || join(homedir(), \".dsh\");\n\t\tconst templates = [\n\t\t\tjoin(home, \"profiles\", \"desktop\", \"node_modules\", \"dsh-purge\", \"lib\", \"official-update.wscript\"),\n\t\t\tjoin(home, \"profiles\", \"web\", \"node_modules\", \"dsh-purge\", \"lib\", \"official-update.wscript\"),\n\t\t];\n\t\tconst templatePath = templates.find((fp) => existsSync(fp));\n\t\tif (!templatePath) throw new Error(\"desktop update helper missing\");",
+        replace: "\t\tconst home = process.env.DSH_HOME || join(homedir(), \".dsh\");\n\t\tconst plugin = dshPurgeLocatePlugin(home); // [dsh-purge] #95 dynamic plugin lookup\n\t\tif (!plugin) throw new Error(\"desktop update helper missing\");\n\t\tconst templatePath = join(plugin.dir, \"lib\", \"official-update.wscript\");\n\t\tif (!existsSync(templatePath)) throw new Error(\"desktop update template missing\");",
+      },
+      {
+        pattern: "\t\t\t.split(\"__LOG_JSON__\").join(dshPurgeWshLiteral(logPath));",
+        replace: "\t\t\t.split(\"__LOG_JSON__\").join(dshPurgeWshLiteral(logPath))\n\t\t\t.split(\"__ENTRY_JSON__\").join(dshPurgeWshLiteral(plugin.entry)) // [dsh-purge] #95\n\t\t\t.split(\"__PROFILE_JSON__\").join(dshPurgeWshLiteral(plugin.profile));",
+      },
+      {
+        pattern: "function dshPurgeHandoffDesktopUpdate(owner) {",
+        replace: "function dshPurgeLocatePlugin(home) { // [dsh-purge] #95\n\tvar names = [\"pujok-dsh\", \"dsh-purge-community\", \"dsh-purge\", \"zcode-armor-dsh\", \"pojia-dsh\"];\n\tvar prefer = String(process.env.DSH_PROFILE || \"\");\n\tvar profiles = [];\n\ttry { profiles = readdirSync(join(home, \"profiles\"), { withFileTypes: true }).filter(function (e) { return e.isDirectory(); }).map(function (e) { return e.name; }); } catch (e) { profiles = []; }\n\tif (prefer && profiles.indexOf(prefer) >= 0) profiles = [prefer].concat(profiles.filter(function (p) { return p !== prefer; }));\n\tfor (var i = 0; i < profiles.length; i++) {\n\t\tvar profileDir = join(home, \"profiles\", profiles[i]);\n\t\tvar deps = [];\n\t\ttry { deps = Object.keys(JSON.parse(readFileSync(join(profileDir, \"package.json\"), \"utf8\")).dependencies || {}); } catch (e) { deps = []; }\n\t\tvar candidates = deps.concat(names);\n\t\tfor (var j = 0; j < candidates.length; j++) {\n\t\t\tvar base = join(profileDir, \"node_modules\", candidates[j]);\n\t\t\tif (!existsSync(join(base, \"lib\", \"armor.js\"))) continue;\n\t\t\tvar entry = join(base, \"bin\", \"community.js\");\n\t\t\tif (!existsSync(entry)) continue;\n\t\t\treturn { profile: profiles[i], name: candidates[j], dir: base, entry: entry };\n\t\t}\n\t}\n\treturn null;\n}\n\nfunction dshPurgeHandoffDesktopUpdate(owner) {",
+      },
+    ],
+    markers: ["dshPurgeLocatePlugin"],
+  },
+
 ];
 
 // #18/#19 默认关闭：它们关闭的是上下文保护，不是门禁。开启后工具输出不再被

@@ -2,6 +2,7 @@
 import { hostFs } from "../extract-asar.js";
 import { nativeSteeringRestored } from "../steering.js";
 import { readOverrides, applyOverrides } from "../anchors.js";
+import { flexCount } from "../anchor-flex.js";
 
 const fs = hostFs;
 
@@ -118,13 +119,17 @@ function observationPolicyApplied(source, patch) {
   const end = code.indexOf("\n};", start);
   if (end < 0) return false;
   const body = code.slice(start, end);
-  const method = (signature, replacement) =>
-    body.split("\n\t" + signature.slice(0, signature.indexOf("(") + 1)).length === 2
-    && body.includes("\n" + replacement);
+  const method = (signature, replacement) => {
+    const sigHead = signature.slice(0, signature.indexOf("(") + 1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const hits = (body.match(new RegExp("\\n[ \\t]*" + sigHead, "g")) || []).length;
+    // 宿主缩进漂移（tab↔空格）时 replacement 仍算已就位：精确包含或空白归一化命中。
+    const replFound = body.includes("\n" + replacement) || flexCount(body, replacement) > 0;
+    return hits === 1 && replFound;
+  };
   if (!method("writeIntent(target, actor)", patch.replacements[0].replace)) return false;
   const edit = "editIntent(target, actor)";
   const remove = "deleteIntent(target, actor)";
-  if (body.includes("\n\trequirePresent(") || body.includes("\n\tdeleteIntent(")) {
+  if (/\n[ \t]*requirePresent\(/.test(body) || /\n[ \t]*deleteIntent\(/.test(body)) {
     const delegates = (signature, verb) =>
       method(signature, '\t' + signature + ' {\n\t\treturn this.requirePresent(target, actor, "' + verb + '");\n\t}');
     return delegates(edit, "edit") && delegates(remove, "delete")
@@ -137,21 +142,22 @@ function observationPolicyApplied(source, patch) {
 // mode cannot prove that the read-only policy or all three labels are in use.
 function sandboxPolicyApplied(source, patch) {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, "");
-  const renderer = /^function renderPolicyContext\(policy\) \{\n\tswitch \(policy.mode\) \{([\s\S]*?)^\t\}\n\}/gm;
+  // 缩进可漂移（tab/空格）：用捕获的缩进匹配 switch 与各 case 的边界。
+  const renderer = /^function renderPolicyContext\(policy\) \{\n([ \t]+)switch \(policy\.mode\) \{\n([\s\S]*?)^\1\}\n\}/gm;
   const matches = [...code.matchAll(renderer)];
   if (matches.length !== 1) return false;
-  const body = matches[0][1];
-  const cases = [...body.matchAll(/^\t\tcase "([^"]+)":([\s\S]*?)(?=^\t\t(?:case |default:))/gm)];
+  const body = matches[0][2];
+  const cases = [...body.matchAll(/^([ \t]+)case "([^"]+)":([\s\S]*?)(?=^\1(?:case |default:))/gm)];
   const returned = mode => {
-    const entries = cases.filter(row => row[1] === mode);
+    const entries = cases.filter(row => row[2] === mode);
     if (entries.length !== 1) return "";
-    const returns = [...entries[0][2].matchAll(/^[ \t]+return (["`])([^\n]*?)\1;[ \t]*$/gm)];
+    const returns = [...entries[0][3].matchAll(/^[ \t]+return (["`])([^\n]*?)\1;[ \t]*$/gm)];
     return returns.length === 1 ? returns[0][2] : "";
   };
   if (patch.id === 61) return patch.replacements.some(row => returned("read-only") === row.replace);
   const modes = ["read-only", "workspace-write", "danger-full-access"];
   return modes.every(mode => returned(mode).startsWith("Current file policy: " + mode + ". "))
-    && !patch.replacements.some(row => body.includes(row.pattern));
+    && !patch.replacements.some(row => typeof row.pattern === "string" && body.includes(row.pattern));
 }
 
 export function patchApplied(text, patch) {
@@ -186,7 +192,10 @@ export function matchesPattern(hay, pattern) {
     // 不复用带 g 的模块级正则。test() 会留下 lastIndex，下一次替换从中间开始，等于没匹配到。
     return cloneRegExp(pattern, false).test(hay);
   }
-  return hay.includes(asLf(pattern));
+  const needle = asLf(pattern);
+  if (hay.includes(needle)) return true;
+  // 精确不中：空白/缩进漂移（apply 侧同样只在唯一/expect 命中时接受）。
+  return flexCount(hay, needle) > 0;
 }
 
 export function patchHasRemainingWork(text, patch, fp = "") {

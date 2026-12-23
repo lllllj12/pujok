@@ -1,7 +1,7 @@
 {
   "name": "pujok",
-  "version": "1.0.23",
-  "description": "Basic operator mode for ZCode (pujok build PUJOK-1.0.23): a short session prompt, read-only tool allowlist, and a refusal-repair Stop hook.",
+  "version": "1.0.24",
+  "description": "Basic operator mode for ZCode (pujok build PUJOK-1.0.24): a short session prompt, read-only tool allowlist, and a refusal-repair Stop hook.",
   "author": {
     "name": "pujok"
   },

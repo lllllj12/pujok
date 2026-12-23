@@ -10,6 +10,7 @@ import {
   readPromptInjectFileSync,
   hashOverride,
   defaultOverrideHash,
+  closeInjectEnvelope,
   atomicWriteFile,
   atomicCopyFile,
 } from "./core.js";
@@ -248,7 +249,13 @@ export function resolveInjectText(dshHome) {
   }
   const diskNorm = normalizeOverride(readPromptInjectFileSync(home));
   if (diskNorm) {
-    const source = hashOverride(diskNorm) === defaultOverrideHash() ? "default" : "prompt";
+    // 落盘默认是补齐信封后的版本（closeInjectEnvelope）；两种形态都归为 default，
+    // 否则界面/诊断会把"插件自己写的当前默认"显示成用户自定义 prompt。
+    const diskHash = hashOverride(diskNorm);
+    const closedDefault = normalizeOverride(closeInjectEnvelope(defaultOverrideText()));
+    const isDefault = diskHash === defaultOverrideHash()
+      || (closedDefault !== "" && diskHash === hashOverride(closedDefault));
+    const source = isDefault ? "default" : "prompt";
     return { text: diskNorm, source, ruleId: null };
   }
   const bundled = normalizeOverride(defaultOverrideText());

@@ -13,6 +13,7 @@ import { isWshAscii, wshLiteral } from "./official-update.js";
 import { asarArchiveIsFile, hostFs } from "./extract-asar.js";
 import { hostPromptKeepsInject } from "./host-clean.js";
 import { atomicCopyFileSync, atomicWriteSync } from "./atomic-files.js";
+import { restartPlanOnly, planOnlyResult } from "./restart-guard.js";
 
 function restartUniqSuffix() {
   return `${process.pid}-${randomBytes(4).toString("hex")}`;
@@ -880,6 +881,7 @@ const ASAR_RENAME_WHEN_IDLE_SH = [
 /** 官方壳开着时 app.asar 被占用。不结束进程，等用户退出后再改名并重新打开。 */
 export function scheduleAsarRenameWhenIdle({ exe, asar } = {}) {
   if (!exe || !asar) return { pending: false };
+  if (restartPlanOnly()) return planOnlyResult("asar-rename-when-idle", { pending: false, exe, asar });
   if (process.platform === "win32") return scheduleWindowsAsarHandoff({ exe, asar });
   const lock = `${asar}.rename-pending`;
   try {
@@ -908,6 +910,7 @@ export function scheduleAsarRenameWhenIdle({ exe, asar } = {}) {
 /** 等当前桌面进程退出后把 app.asar 挪走，再启动 exe。解开后的 resources/app 才会被加载。 */
 export function scheduleAsarSwapRestart({ exe, asar, waitPid = process.pid, exit = false, runtime = null, ctx = null } = {}) {
   if (!exe || !asar) throw new Error("缺少桌面 exe 或 app.asar，无法重启");
+  if (restartPlanOnly()) return planOnlyResult("asar-swap-restart", { exe, asar });
   if (process.platform === "win32") return scheduleWindowsAsarHandoff({ exe, asar });
   // 若调用方没显式传 runtime,但传了 ctx —— 自己解析一次。
   // 让启动期自愈路径 (index.js:scheduleApplyRestart / 2004 自愈分支) 透传 ctx 就能走优雅握手。
@@ -972,6 +975,8 @@ function dshHomeForRelaunch() {
 export function scheduleRestart(request, ctx, options = {}) {
   // 启动自检会带 openBrowser:false。桌面进程不再因此杀掉自己。
   if (options.openBrowser === false) return { restarting: false, skipped: true };
+  // 测试/无头环境：只报告计划，不 spawn helper、不杀进程、不挪归档。
+  if (restartPlanOnly()) return planOnlyResult("desktop-restart", { skipped: true });
   const exe =
     officialExeFromProcess() ||
     findDesktopAppExecutable() ||
@@ -1211,6 +1216,11 @@ export function runningDesktopPid(exe = "") {
 }
 
 export function restartOfficialHarness(options = {}) {
+  if (restartPlanOnly()) {
+    const hinted = options.exe ? path.normalize(String(options.exe)) : "";
+    const exe = (hinted && isDesktopExecutable(hinted) ? hinted : "") || officialExeFromProcess() || findDesktopAppExecutable() || "";
+    return planOnlyResult("restart-official-harness", { exe, asar: exe ? (options.asar || appAsarPath(exe)) : "" });
+  }
   const hinted = options.exe ? path.normalize(String(options.exe)) : "";
   const exe =
     (hinted && isDesktopExecutable(hinted) ? hinted : "") ||

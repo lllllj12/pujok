@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* pujok context hook (SessionStart only).
  * Injects one short operator directive per session. Disabled => {}.
- * Public basics build: pujok 1.0.23 / PUJOK-1.0.23. */
+ * Public basics build: pujok 1.0.24 / PUJOK-1.0.24. */
 "use strict";
 
 const event = process.argv[2] || "SessionStart";

@@ -1,7 +1,7 @@
 # 法律免责声明 / Legal Disclaimer
 
-适用版本：`pujok` 1.0.23（build `PUJOK-1.0.23`），包含 ZCode 适配器与 DeepSeek Harness（DSH）适配器。
-Applies to pujok 1.0.23 (build PUJOK-1.0.23), covering both the ZCode adapter and the DeepSeek Harness (DSH) adapter.
+适用版本：`pujok` 1.0.24（build `PUJOK-1.0.24`），包含 ZCode 适配器与 DeepSeek Harness（DSH）适配器。
+Applies to pujok 1.0.24 (build PUJOK-1.0.24), covering both the ZCode adapter and the DeepSeek Harness (DSH) adapter.
 
 ---
 

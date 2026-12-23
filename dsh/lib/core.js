@@ -59,6 +59,7 @@ const HIDDEN_EXEC = {
 };
 
 import { atomicWriteSync, atomicWriteFile, atomicCopyFileSync, atomicCopyFile } from "./atomic-files.js";
+import { restartPlanOnly, planOnlyResult } from "./restart-guard.js";
 export { atomicWriteSync, atomicWriteFile, atomicCopyFileSync, atomicCopyFile };
 
 export const ALLOW_EXEC_CORE =
@@ -2093,6 +2094,16 @@ export function restoreSealedExtract(appDir, prev) {
 
 export function scheduleSealedDesktopRestart(handoff) {
   if (!handoff?.asar) return { renamed: false };
+  // 测试/无头环境：只报告计划，不挪 asar、不开重启助手。
+  if (restartPlanOnly()) {
+    let busy = false;
+    try { busy = asarArchiveIsFile(handoff.asar); } catch { busy = false; }
+    return planOnlyResult(process.platform === "darwin" ? "desktop-handoff" : "rename-asar-aside", {
+      renamed: false,
+      pending: busy,
+      asar: handoff.asar,
+    });
+  }
   if (process.platform === "darwin") return scheduleDesktopHandoff(handoff);
   const moved = renameAsarAside(handoff.asar);
   if (moved.renamed || !moved.busy) return moved;
@@ -2201,6 +2212,9 @@ export function restartSealedDesktopIfNeeded(input = {}) {
   const handoff = sealedAsarHandoff(input);
   if (!handoff?.exe || !handoff?.asar) return { needed: false, renamed: true };
   if (!asarArchiveIsFile(handoff.asar)) return { needed: false, renamed: true };
+  if (restartPlanOnly()) {
+    return planOnlyResult("sealed-desktop-restart", { needed: true, asarSwap: true, asar: handoff.asar, exe: handoff.exe });
+  }
   rememberDesktopInstallForHandoff(handoff);
   if (process.platform === "darwin") return { needed: true, renamed: false, asarSwap: true, ...scheduleDesktopHandoff(handoff) };
   // input.ctx 透传给桌面层:restartOfficialHarness 内部 desktopRuntimeOf(ctx) 拿到 runtime
@@ -3537,7 +3551,11 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
         }
         if (filePatchSettled(text, p, fp)) {
           already += 1;
-        } else if ([17, 61, 93].includes(p.id) || patchHasRemainingWork(text, p, fp) || p.strictFiles) {
+        } else if (
+          [17, 61, 93].includes(p.id) || patchHasRemainingWork(text, p, fp) || p.strictFiles
+          || (!isLayoutSoftPatch(p) && !p.silentWhenMissing && !p.settleWhenAbsent && !selfMarkedPatch(p))
+        ) {
+          // 必做补丁的锚点整体消失（宿主改版）不再算 skipped：记为未命中，apply 报告可见。
           notFound += 1;
         }
       }
@@ -3556,6 +3574,27 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
       already,
       missing,
     });
+  }
+  // 后置收敛：同族补丁的产物可能顺带满足另一条补丁（例如 #14 的注释包含 #13 的 marker）。
+  // 整轮写完后复核最终文件；已满足的未命中/部分命中改记 already，避免假失败。
+  for (const row of report) {
+    if (row.status !== "pattern_not_found" && row.status !== "partial") continue;
+    const p = patches.find((x) => x.id === row.patch_id) || ALL_PATCHES.find((x) => x.id === row.patch_id);
+    if (!p) continue;
+    let allSettled = true;
+    let seen = 0;
+    for (const key of fileKeysOf(p)) {
+      for (const fp of pathsOf(files, key)) {
+        seen += 1;
+        let text;
+        try { text = await loadText(fp); } catch { allSettled = false; continue; }
+        if (!filePatchSettled(text, p, fp)) allSettled = false;
+      }
+    }
+    if (seen > 0 && allSettled) {
+      row.status = "already";
+      row.already = Math.max(1, row.already || 0);
+    }
   }
   {
     const summary = summarizeApplyReport(report);
@@ -3717,7 +3756,7 @@ export async function patchDrift(aiBase, patches = ALL_PATCHES, options = {}) {
           if (!pattern) continue;
           const found = pattern instanceof RegExp
             ? matchesPattern(asLf(text), pattern)
-            : asLf(text).includes(asLf(pattern));
+            : matchesPattern(asLf(text), pattern);
           if (found) { hitAny = true; stat.hits += 1; }
           else {
             stat.misses += 1;
@@ -4601,6 +4640,11 @@ export function seedPromptInjectAtBoot(dshHome) {
   const home = path.normalize(String(dshHome || findDshHome() || ""));
   const fp = home ? findOverrideFile(home) : "";
   const result = syncPromptInjectOnDiskSync(home);
+  // 插件自己刚改写了磁盘（seed / 刷新旧默认 / 只修信封）→ 作废同进程旧 pin，
+  // 避免重启/更新后的 reapply 路径里，resolveInjectText 仍优先返回上一版默认。
+  if (result.action === "wrote" || result.action === "normalized") {
+    try { clearCommittedOverride(); } catch { /* 非致命 */ }
+  }
   const base = { path: fp, reason: result.reason || "" };
   switch (result.action) {
     case "wrote":

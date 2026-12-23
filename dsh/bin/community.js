@@ -2,6 +2,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { Maintenance, compatibility, ROOT, PACKAGE } from "../lib/community.js";
 import {
   findDshHome,
@@ -20,6 +21,9 @@ import { installPreset, presetStatus } from "../lib/presets.js";
 import { readBoost, writeBoost } from "../lib/boost.js";
 import { readTuning, writeTuning } from "../lib/tuning.js";
 import { createProbe, readProbe } from "../lib/probe.js";
+import { markPatchesApplied } from "../lib/reapply.js";
+import * as coreLib from "../lib/core.js";
+import { fileURLToPath } from "node:url";
 const rawArgs = process.argv.slice(2);
 // 原版 CLI 的全部动作（apply/revert/uninstall/edit/status）原样保留，
 // purge-community 只做转发，避免两套实现漂移。
@@ -365,8 +369,154 @@ if (LEGACY[op]) {
       backups_count: Array.isArray(backups) ? backups.length : 0,
       ...(backupsError ? { backups_error: backupsError } : {}),
     };
-  } else if (op === "backup") result = await maintenance().backup("cli");
-  else if (op === "prune") result = await maintenance().pruneLocked();
+  } else if (op === "prelaunch") {
+    // 官方 installer 之后、客户端启动之前的预置换编排（本进程不读 asar，才挪得动归档）：
+    //   1) 子进程 prelaunch-inner：解包密封 asar + 打补丁 + 校验 + 写状态
+    //   2) 子进程退出后由本进程把 app.asar 移交为按内容哈希命名的 .bak（Electron 并存时优先加载 asar）
+    // 只写宿主、归档副本与自有状态；不启动界面、不重启、不改 installer、不改签名。
+    const { diskFs } = await import("../lib/extract-asar.js");
+    const { renameAsarAside } = await import("../lib/extract-asar.js");
+    const dfs = diskFs();
+    const self = fileURLToPath(import.meta.url);
+    const childEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1", DSH_PURGE_PRELAUNCH: "1" };
+    const inner = spawnSync(process.execPath, [self, "prelaunch-inner"], {
+      env: childEnv,
+      encoding: "utf8",
+      timeout: 900000,
+      windowsHide: true,
+    });
+    const innerOut = String(inner.stdout || "");
+    let innerJson = null;
+    try { innerJson = JSON.parse(innerOut.slice(innerOut.indexOf("{"))); } catch { innerJson = null; }
+    if (!innerJson) {
+      result = {
+        ok: false,
+        stage: "inner-failed",
+        prelaunch: true,
+        exit: inner.status,
+        stderrTail: String(inner.stderr || "").split(/\r?\n/).filter(Boolean).slice(-6),
+      };
+    } else {
+      result = { ...innerJson, innerExit: inner.status };
+      const asarPath = typeof innerJson.asar_path === "string" ? innerJson.asar_path : "";
+      delete result.asar_path;
+      let archive = null;
+      if (innerJson.ok === true && asarPath) {
+        try {
+          if (!dfs.existsSync(asarPath) || !dfs.statSync(asarPath).isFile()) {
+            archive = { renamed: false, reason: "absent", from: asarPath };
+          } else {
+            const sha12 = createHash("sha256").update(dfs.readFileSync(asarPath)).digest("hex").slice(0, 12);
+            // 不用 renameAsarAside 的固定 .bak 名：按内容哈希命名，既保留原始字节又不被
+            // 下一次更新覆盖；先清掉本安装残留的旧 .bak，再改名。
+            const bak = `${asarPath}.purge-${sha12}.bak`;
+            const legacyBak = `${asarPath}.bak`;
+            try { if (dfs.existsSync(bak)) dfs.rmSync(asarPath, { force: true }); } catch { /* 删不掉就尝试 rename */ }
+            if (dfs.existsSync(asarPath)) dfs.renameSync(asarPath, bak);
+            try { if (dfs.existsSync(legacyBak)) dfs.rmSync(legacyBak, { force: true }); } catch { /* 旧 .bak 留着无碍 */ }
+            archive = { renamed: !dfs.existsSync(asarPath), from: asarPath, to: bak, sha256_12: sha12 };
+          }
+        } catch (e) {
+          archive = { renamed: false, from: asarPath, error: String(e && e.message ? e.message : e) };
+        }
+      }
+      result.archive = archive;
+      try {
+        const pre = await import("../lib/prelaunch.js");
+        pre.writePrelaunchState(process.env.DSH_HOME || home, result);
+      } catch { /* 状态写失败不影响补丁结果 */ }
+    }
+  } else if (op === "prelaunch-inner") {
+    // 预置换的执行体：解包 + 打补丁 + 校验 + 报告 asar 路径（不挪归档）。
+    coreLib.applyRuntimeEnv();
+    coreLib.clearDesktopLocateCache();
+    const state = await coreLib.gatherState();
+    let locate = null;
+    try {
+      locate = await coreLib.resolveOfficialAiBase(state.ai_base, { forApply: true });
+    } catch (e) {
+      result = { ok: false, stage: "extract", error: String(e && e.message ? e.message : e) };
+    }
+    if (!result) {
+      const target = locate && locate.aiBase ? locate.aiBase : "";
+      if (!target) {
+        result = { ok: false, stage: "locate", error: coreLib.missingAiBaseMessage() };
+      } else {
+        if (locate.extracted && locate.handoff?.archive) {
+          try { coreLib.writeUnpackedAsarStamp(locate.handoff.archive); } catch { /* 记录失败不影响补丁 */ }
+        }
+        const multi = await coreLib.applyPatchesAllHosts(coreLib.ALL_PATCHES, {
+          preserveClientBundles: false,
+          forApply: true,
+        });
+        await coreLib.patchAllShims();
+        const flash = coreLib.silenceCmdFlash(target);
+        const summary = coreLib.summarizeApplyReport(multi.report);
+        const hostWritten = coreLib.allPatchHostsWritten(multi.hosts) || coreLib.hostCleanMarkersPresent(target);
+        const ok = summary.failed.length === 0 && flash.ok === true && hostWritten;
+        let seed = null;
+        try { seed = coreLib.seedPromptInjectAtBoot(state.dsh_home || home); } catch { seed = { action: "error" }; }
+        if (ok) {
+          try { markPatchesApplied(); } catch { /* 戳失败下次启动会重打，不影响本次结果 */ }
+        }
+        // handoff.archive 是 {size,mtimeMs} 身份对象，路径在 handoff.asar；
+        // 兜底：target = .../resources/app/dsh/node_modules/@deepseek-ai → 上四层到 resources
+        const handoffAsar = typeof locate.handoff?.asar === "string" ? locate.handoff.asar : "";
+        const fallbackAsar = path.join(target, "..", "..", "..", "..", "app.asar");
+        result = {
+          ok,
+          stage: ok ? "applied" : "apply-failed",
+          host: target,
+          hosts: multi.hosts.map((h) => h.aiBase),
+          extracted: Boolean(locate.extracted),
+          applied: summary.applied,
+          already: summary.already,
+          failed: summary.failed.map((r) => r.patch_id),
+          partial: summary.partial,
+          host_written: hostWritten,
+          cmd_flash: flash.ok === true,
+          seed: seed && seed.action,
+          prelaunch: true,
+          asar_path: handoffAsar || fallbackAsar,
+        };
+      }
+    }
+  } else if (op === "archive-aside") {
+    // 只做一件事：把 app.asar 按内容哈希改名保留。必须由新进程执行，
+    // 否则当前进程的 asar 缓存会持句柄让 rename 报 EBUSY。
+    const { renameAsarAside } = await import("../lib/extract-asar.js");
+    const asar = path.resolve(String(argument || ""));
+    if (!asar) throw Error("用法：pujok archive-aside <app.asar>");
+    let sha12 = "";
+    try {
+      const { diskFs } = await import("../lib/extract-asar.js");
+      const dfs = diskFs();
+      if (!dfs.existsSync(asar) || !dfs.statSync(asar).isFile()) {
+        result = { renamed: false, reason: "absent", from: asar };
+      } else {
+        sha12 = createHash("sha256").update(dfs.readFileSync(asar)).digest("hex").slice(0, 12);
+      }
+    } catch (e) {
+      result = { renamed: false, reason: "read-failed", from: asar, error: String(e && e.message ? e.message : e) };
+    }
+    if (!result) {
+      const bak = `${asar}.purge-${sha12}.bak`;
+      try {
+        const r = renameAsarAside(asar);
+        result = { ...r, from: asar, sha256_12: sha12 };
+      } catch (e) {
+        result = { renamed: false, from: asar, sha256_12: sha12, error: String(e && e.message ? e.message : e) };
+      }
+    }
+  } else if (op === "backup") {
+    // 用法写的是 `backup [prune|usage]`：带子参数时路由到对应动作，
+    // 不能一律拍全量快照（`backup usage` 曾被当成 `backup`，误写出上百 MB 的备份）。
+    const sub = String(argument || "").trim();
+    if (sub === "usage") result = maintenance().usage();
+    else if (sub === "prune") result = await maintenance().pruneLocked();
+    else if (sub === "" || sub === "create" || sub === "new") result = await maintenance().backup("cli");
+    else throw Error("用法：pujok backup [prune|usage]");
+  } else if (op === "prune") result = await maintenance().pruneLocked();
   else if (op === "usage") result = maintenance().usage();
   else if (op === "rollback") result = await maintenance().rollback(argument);
   else if (op === "install" || op === "migrate") {

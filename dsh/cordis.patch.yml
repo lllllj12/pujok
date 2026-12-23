@@ -39,6 +39,8 @@
         enabled: true
         excludePresets: []
         autoApplyOnStart: false
+        autoApplyOnUpdate: true
+        autoApplyOnUpdateDelayMs: 12000
         autoUpdateOnStart: false
         autoRevertOnMissing: false
         injectOnce: false

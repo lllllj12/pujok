@@ -1,6 +1,6 @@
 # pujok — one version, two hosts
 
-**Version 1.0.23 · build PUJOK-1.0.23 · identifier `pujok`**
+**Version 1.0.24 · build PUJOK-1.0.24 · identifier `pujok`**
 
 `pujok` is a single-version operator-mode plugin that ships adapters for two hosts from the same
 source tree:
@@ -10,7 +10,7 @@ source tree:
 | **ZCode** (DeepSeek plugin host) | hooks + composer toggle + optional minimal proxy | top level: `plugin/`, `toggle/`, `install.py` |
 | **DeepSeek Harness (DSH)** | DSH plugin package: system-prompt injection, patch engine, update mirror, red-team tooling | `dsh/` |
 
-Both adapters carry the **same version/build stamp** (`1.0.23` / `PUJOK-1.0.23`) — versions are not
+Both adapters carry the **same version/build stamp** (`1.0.24` / `PUJOK-1.0.24`) — versions are not
 split per platform. Install only the adapter for the host you use; installing both is also fine.
 
 Works on Windows / macOS / Linux with Python 3.10+ and Node.js 18+ (ZCode adapter); DSH 0.2.x
@@ -67,7 +67,7 @@ python install.py --uninstall  # disables plugin, stops proxy, restores provider
 
 ### Manual install
 
-Copy `plugin/` to `~/.zcode/cli/plugins/cache/pujok-local/pujok/1.0.23/` and
+Copy `plugin/` to `~/.zcode/cli/plugins/cache/pujok-local/pujok/1.0.24/` and
 `toggle/` to `~/.zcode/cli/plugins/cache/pujok-local/pujok-toggle/1.0.3/`, add them to
 `~/.zcode/cli/plugins/installed_plugins.json`, and enable
 `pujok@pujok-local` + `pujok-toggle@pujok-local` in
@@ -81,8 +81,8 @@ Copy `plugin/` to `~/.zcode/cli/plugins/cache/pujok-local/pujok/1.0.23/` and
 {
   "enabled": true,
   "identifier": "pujok",
-  "version": "1.0.23",
-  "build": "PUJOK-1.0.23"
+  "version": "1.0.24",
+  "build": "PUJOK-1.0.24"
 }
 ```
 
@@ -105,7 +105,7 @@ The composer button and the hooks read this file. When `enabled` is `false` the 
 
 ## DSH adapter
 
-`dsh/` is the DeepSeek Harness plugin package (same version/build: `1.0.23` / `PUJOK-1.0.23`),
+`dsh/` is the DeepSeek Harness plugin package (same version/build: `1.0.24` / `PUJOK-1.0.24`),
 including its status/diagnostic CLI and the `pujok-dsh` bundle manifest.
 
 ```bash
@@ -121,7 +121,7 @@ Highlights: prompt/rule injection into DSH's system prompt, an anchor-verified p
 atomic writes and rollback, self-check/armor verdicts, update/mirror handling, and the red-team
 tool suite. See `dsh/README.md` / `dsh/README.zh-CN.md` for full details and requirements.
 
-## Shared hardening (1.0.23 sync)
+## Shared hardening (1.0.24 sync)
 
 Both adapters were hardened in the same pass; the same defect class is fixed in both:
 
@@ -131,6 +131,45 @@ Both adapters were hardened in the same pass; the same defect class is fixed in 
 - half-applied states are rolled back (toggle state vs host config; installer staging + swap);
 - hook stdin watchdogs so a stalled pipe cannot hang the host event;
 - path containment for archive extraction and link checks on write targets.
+
+## DSH: client-update resilience (1.0.24)
+
+The DSH adapter now survives host/client updates without user action. Everything below runs locally
+and writes only inside the DSH home directory; the client's `app.asar`, signature, updater config and
+version display are left alone.
+
+- **Client signature** (`lib/client-state.js`): install location + the effective app's
+  name/version/build, read from `resources/app.asar` first (so a sealed new archive is detected even
+  while an old unpacked dir still exists). A changed signature invalidates the previous "applied"
+  stamp; switching between archive and unpacked form does not.
+- **Update-triggered recovery by default** (`lib/reapply.js`, `lib/index.js`): an update event now
+  re-applies host patches automatically (`autoApplyOnUpdate`, 12s deferral) instead of waiting for a
+  manual "Apply". `autoApplyOnStart` keeps its old meaning for non-update starts. Homes that predate
+  the signature file fall back to "old stamp + host no longer clean".
+- **Anchor tolerance** (`lib/anchor-flex.js`): when an exact anchor misses, whitespace/indentation
+  drift is retried as a `\s+` pattern — accepted only if the hit count matches the declared `expect`
+  (or is unique when none is declared). Structural changes are not guessed at: the patch is reported
+  as drifted instead of being written partially. `PUJOK_ANCHOR_FLEX=0` disables it.
+- **Per-client anchor packs** (`lib/anchors.js`): manual re-anchors are also archived to
+  `$DSH_HOME/pujok-dsh/anchors/<clientKey>.json`; the pack acts as a fallback and manual overrides
+  always win.
+- **Injection continuity**: `prompt-inject.md` is kept byte-identical across updates; user-authored
+  prompts are never overwritten; a stale in-memory pin is invalidated as soon as the plugin rewrites
+  the file.
+- **Pre-launch apply** (`lib/prelaunch.js`, `bin/community.js prelaunch`): after the official
+  installer lands and before the client starts, the plugin unpacks the new `app.asar` and applies
+  patches with the new Electron in Node mode, then moves the archive aside under a content-hash name
+  (`app.asar.purge-<sha12>.bak`, bytes verifiable). The user sees one normal restart. Two stages are
+  required because Electron caches the asar handle — renaming it from a process that has read it
+  always fails with `EBUSY`.
+- **Restart gate for automation** (`lib/restart-guard.js`): `PUJOK_RESTART_PLAN_ONLY=1` makes every
+  restart entry point report a plan instead of spawning/killing/renaming. Used by the test fixtures;
+  it never changes behaviour when unset.
+
+Verified with fixture hosts (0.2.2-rc.2 → 0.2.2-rc.5), including a 14-case matrix of anchor drift
+(whitespace vs structural, 10/30/60%) across unpacked and sealed update shapes, 10 consecutive update
+rounds, kill-injection at five points, and a stealth audit (archive hash, client identity bytes,
+leftovers, processes, logs). The real NSIS installer was not executed in the test environment.
 
 ## Legal disclaimer
 

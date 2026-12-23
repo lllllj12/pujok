@@ -212,6 +212,9 @@ export function compatibility(aiBase, reader = fs, options = {}) {
       version: pluginMeta().version,
       build: pluginMeta().build,
       inject_version: injectHeader.version,
+      inject_matches: Boolean(
+        pluginMeta().version && injectHeader.version && pluginMeta().version === injectHeader.version,
+      ),
     },
     host_family: family || "unknown",
     kernel: {

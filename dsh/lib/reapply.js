@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as core from "./core.js";
+import * as clientState from "./client-state.js";
 
 const PLUGIN_ROOT = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -141,7 +142,56 @@ export function canHealEmptyStamp({ sealed = false, hasAiBase = false, markersPr
 
 export function patchesMatchInstall() {
   if (!stampMatches(readAppliedStamp(), pluginVersion(), installedRev())) return false;
+  // 客户端换版/换包：即使旧标记碰巧还在，也不能认旧戳。
+  try {
+    if (clientState.clientUpdatePending(core.findDshHome())) return false;
+  } catch { /* 签名读不到时不影响旧判定 */ }
   return hostStillHasAppliedPatches();
+}
+
+/** 已记录过客户端身份，且当前签名不同 = 更新事件。首次启动（无记录）不算。 */
+export function clientUpdatePending() {
+  try {
+    return clientState.clientUpdatePending(core.findDshHome());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 更新事件汇总：
+ * 1) 有签名记录且签名变了；
+ * 2) 没有签名记录（升级到带签名的插件后的第一次）但已有应用戳、宿主却不干净
+ *    （密封 asar 在场，或解包宿主标记消失）→ 也按更新处理。
+ */
+export function updateEventPending() {
+  try {
+    const home = core.findDshHome();
+    if (!home) return false;
+    if (clientState.clientUpdatePending(home)) return true;
+    if (clientState.readClientState(home)) return false;
+    const stamp = readAppliedStamp();
+    if (!stamp || !stamp.sha) return false;
+    try {
+      if (core.desktopAsarStillSealed()) return true;
+    } catch { /* 非桌面 */ }
+    const aiBase = core.findAiBase();
+    if (!aiBase) return false;
+    return !core.hostCleanMarkersPresent(aiBase);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * settle 是否因“更新事件”自动执行（不依赖 autoApplyOnStart）。
+ * - 更新事件（客户端签名变化 / 官方升级标记）默认自动；autoApplyOnUpdate === false 才关闭
+ * - 非更新事件保持旧语义：autoApplyOnStart === true 才自动
+ */
+export function settleAutoMode({ autoApplyOnStart = false, autoApplyOnUpdate = true, upgradeMarker = false, clientUpdate = false } = {}) {
+  if (autoApplyOnUpdate !== false && (upgradeMarker || clientUpdate)) return "update";
+  if (autoApplyOnStart === true) return "start";
+  return "";
 }
 
 /**
@@ -216,6 +266,10 @@ export function markPatchesApplied(sha) {
   const finalSha = current && !isApplyPlaceholder(current) ? current : resolved;
   writeInstalledRev(finalSha);
   writeAppliedStamp(finalSha);
+  // 记下本次确认的客户端身份；换版后签名不同即触发自动恢复。
+  try {
+    clientState.rememberClientState(core.findDshHome());
+  } catch { /* 状态文件写失败不改变补丁结果 */ }
   return finalSha;
 }
 
@@ -245,6 +299,32 @@ export function healEmptyAppliedStamp() {
   // 密封或明确没打上清洗标记：不能补戳装成已对齐，否则 #57 不再自愈。
   if (!canHealEmptyStamp({ sealed, hasAiBase, markersPresent })) return false;
   markPatchesApplied();
+  return true;
+}
+
+/**
+ * 旧版本占位戳（apply:<旧版本>，如品牌改名前的 1.6.88）迁移到当前插件版本。
+ * 只在宿主确实还带着清洗标记时改 version；不改空 sha、不算"补戳"，
+ * 因此未真正应用过的目录不会被误判为已对齐（patchesMatchInstall 仍要看宿主标记）。
+ * @returns {boolean} 是否改写。
+ */
+export function refreshStalePlaceholderStamp() {
+  const stamp = readAppliedStamp();
+  const version = pluginVersion();
+  if (!stamp || !stamp.version || !stamp.sha || !version) return false;
+  if (stamp.version === version) return false;
+  if (!isApplyPlaceholder(stamp.sha)) return false;
+  let markers = false;
+  try {
+    const aiBase = core.findAiBase();
+    markers = Boolean(aiBase && core.hostCleanMarkersPresent(aiBase));
+  } catch {
+    return false;
+  }
+  if (!markers) return false;
+  const oldVer = applyPlaceholderVersion(stamp.sha);
+  const sha = oldVer && oldVer !== version ? `apply:${version}` : stamp.sha;
+  writeAppliedStamp(sha);
   return true;
 }
 

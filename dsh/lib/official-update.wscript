@@ -1,11 +1,16 @@
-// 占位符由 official-update.js 填充。关闭官方客户端 → 运行下载的安装器 → 重新打开。
-// 注意：/D= 必须整体加引号；安装目录里不能出现引号/换行/命令分隔符，否则会被拆成多个参数。
+// Placeholders are filled by patch #45 / official-update.js. This file must stay ASCII-only
+// (the desktop handoff rejects non-ASCII bodies). Quit the client, run the installer, relaunch.
+// The /D= value must be fully quoted; the install path must not contain quotes/newlines/&,|,<,>,^
 var exe = __EXE_JSON__;
 var installer = __INSTALLER_JSON__;
 var resources = __RESOURCES_JSON__;
 var installDir = __INSTALL_DIR_JSON__;
 if (installDir.length > 3) installDir = installDir.replace(/[\\\/]+$/, '');
 var logPath = __LOG_JSON__;
+// Pre-launch apply: plugin entry + profile, resolved dynamically by patch #45.
+// Empty values skip the pre-launch stage entirely.
+var entryPath = __ENTRY_JSON__;
+var profileName = __PROFILE_JSON__;
 var fso = new ActiveXObject('Scripting.FileSystemObject');
 var sh = new ActiveXObject('WScript.Shell');
 var wmi = GetObject('winmgmts:\\\\.\\root\\cimv2');
@@ -51,6 +56,31 @@ function runInstaller(updated) {
   var args = (updated ? ' --updated' : '') + ' /S /D="' + installDir + '"';
   return sh.Run('"' + installer + '"' + args, 0, true);
 }
+// Pre-launch stage (shared by both installer attempts). After the installer lands and before
+// the client starts, run the plugin in the new Electron with ELECTRON_RUN_AS_NODE to unpack the
+// new app.asar and apply host patches, so the user sees exactly one normal restart.
+// Writes only the unpacked dir and plugin state: no installer edits, no signature changes, no
+// archive moves. On failure it only logs; the client still starts and startup recovery covers it.
+function prelaunch(phase) {
+  if (!entryPath || !fso.FileExists(entryPath)) { log('prelaunch-skip no-entry'); return; }
+  var nodeExe = exe;
+  if (!fso.FileExists(nodeExe)) { log('prelaunch-skip no-exe'); return; }
+  try {
+    var env = sh.Environment('PROCESS');
+    var hadRunAsNode = false;
+    try { hadRunAsNode = String(env('ELECTRON_RUN_AS_NODE') || '') !== ''; env('ELECTRON_RUN_AS_NODE') = '1'; } catch (envErr) { log('prelaunch-env ' + envErr.message); }
+    try { if (profileName) env('DSH_PROFILE') = profileName; } catch (profileErr) {}
+    try { env('DSH_PURGE_PRELAUNCH') = '1'; } catch (flagErr) {}
+    var cmd = 'cmd.exe /d /c ""' + nodeExe + '" "' + entryPath + '" prelaunch >> "' + logPath + '" 2>&1"';
+    var rc = sh.Run(cmd, 0, true);
+    log('prelaunch-' + phase + ' ' + rc);
+    try { env.Remove('ELECTRON_RUN_AS_NODE'); } catch (removeErr) {}
+    try { env.Remove('DSH_PURGE_PRELAUNCH'); } catch (removeFlagErr) {}
+    if (hadRunAsNode) { try { env('ELECTRON_RUN_AS_NODE') = '1'; } catch (restoreErr) {} }
+  } catch (prelaunchErr) {
+    log('prelaunch-failed ' + (prelaunchErr && prelaunchErr.message ? prelaunchErr.message : prelaunchErr));
+  }
+}
 var code = runInstaller(true);
 log('installer ' + code);
 var exeChanged = fileSize(exe) !== exeBeforeSize || fileStamp(exe) !== exeBeforeStamp;
@@ -65,6 +95,7 @@ if (!ok) {
   ok = exeChanged || asarChanged;
   log('changed-plain exe=' + exeChanged + ' asar=' + asarChanged);
 }
+if (ok) prelaunch('after-installer');
 if (!ok) {
   if (copiedAsar && fso.FileExists(asar)) {
     try { fso.DeleteFile(asar, true); log('rehid-asar'); } catch (hideErr) { log('rehid-asar ' + hideErr); }

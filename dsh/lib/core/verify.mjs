@@ -3,6 +3,7 @@ import { ALL_PATCHES } from "../patches/index.mjs";
 import { adapterFor, detectSurface } from "../surface.js";
 import { nativeSteeringRestored } from "../steering.js";
 import { asLf, isYamlPath, collapseDuplicateLegacyApplyPath, rewriteStaleLegacyApplyCall, modernSettingsApi, modernSettingsPatch, patchApplied, cloneRegExp, isLayoutSoftPatch, patchReplacements, isBareIdentityNeedle, yamlJsCommentsToHash } from "./shared.mjs";
+import { flexCount, flexReplace } from "../anchor-flex.js";
 
 export function applyReplacementsToText(text, patch, fp = "") {
   let source = text;
@@ -55,16 +56,35 @@ export function applyReplacementsToText(text, patch, fp = "") {
       continue;
     }
     const needle = asLf(pattern);
+    const exactHits = needle ? out.split(needle).length - 1 : 0;
+    let hits = exactHits;
+    let flexHits = -1;
     // 命中数契约：声明 expect 时命中数必须完全一致才允许写；0 次也算不符。
     // 它同时是"上游又改了"的探针——多一处/少一处会当场暴露，而不是把不相干的第二处一起改掉。
+    // 精确命中数不符时，再按空白/缩进归一化试一次（结构未变、只漂了缩进/换行）。
     if (typeof rep.expect === "number") {
-      const hits = needle ? out.split(needle).length - 1 : 0;
-      if (hits !== rep.expect) {
-        return { text: source, changed: preChanged, hitMismatch: { patch_id: patch?.id, expected: rep.expect, actual: hits, file: fp } };
+      if (needle && hits !== rep.expect) {
+        flexHits = flexCount(out, needle);
+        if (flexHits === rep.expect && flexHits > 0) hits = flexHits;
       }
+      if (hits !== rep.expect) {
+        return { text: source, changed: preChanged, hitMismatch: { patch_id: patch?.id, expected: rep.expect, actual: hits, exact: exactHits, flex: flexHits, file: fp } };
+      }
+    } else if (hits === 0 && needle) {
+      // 无 expect 的普通锚点：只有容错唯一命中才接受，避免多改。
+      flexHits = flexCount(out, needle);
+      if (flexHits !== 1) continue;
+      hits = flexHits;
     }
-    if (!out.includes(needle)) continue;
-    const next = out.split(needle).join(written);
+    if (hits === 0) continue;
+    let next;
+    if (exactHits === hits) {
+      next = out.split(needle).join(written);
+    } else {
+      const flex = flexReplace(out, needle, written);
+      if (!flex.replaced || flex.replaced !== hits) continue;
+      next = flex.text;
+    }
     if (next === out) continue;
     out = next;
     changed = true;

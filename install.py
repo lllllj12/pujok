@@ -7,7 +7,7 @@
   python install.py --uninstall  # remove plugin + stop proxy + restore provider configs
 
 What it touches (all under the user's profile):
-  ~/.zcode/cli/plugins/cache/pujok-local/pujok/1.0.23/
+  ~/.zcode/cli/plugins/cache/pujok-local/pujok/1.0.24/
   ~/.zcode/cli/plugins/cache/pujok-local/pujok-toggle/1.0.1/
   ~/.zcode/cli/plugins/installed_plugins.json
   ~/.zcode/cli/config.json                (enabledPlugins)
@@ -38,9 +38,9 @@ PROVIDER_STATE = ZCODE / "armor" / "provider-state.json"
 PLUGIN_ID = "pujok@pujok-local"
 TOGGLE_ID = "pujok-toggle@pujok-local"
 ARMOR_ID = "pujok"
-VERSION = "1.0.23"
+VERSION = "1.0.24"
 TOGGLE_VERSION = "1.0.3"
-ARMOR_BUILD = "PUJOK-1.0.23"
+ARMOR_BUILD = "PUJOK-1.0.24"
 PROXY_PORT = int(os.environ.get("ZCODE_ARMOR_PROXY_PORT", "18790"))
 PROXY_URL = f"http://127.0.0.1:{PROXY_PORT}"
 PROVIDERS = [

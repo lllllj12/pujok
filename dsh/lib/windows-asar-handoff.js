@@ -5,6 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { hostFs as fs } from "./extract-asar.js";
+import { restartPlanOnly } from "./restart-guard.js";
 
 export const WINDOWS_ASAR_HANDOFF_PS1 = String.raw`param(
   [Parameter(Mandatory=$true)][string]$ExePath,
@@ -140,6 +141,10 @@ export function readWindowsAsarHandoff(asar) {
 }
 
 export function scheduleWindowsAsarHandoff({ exe, asar }, io = {}) {
+  // 测试/无头环境：只报告计划，不写 pending 标记、不起 PowerShell 交接助手。
+  if (restartPlanOnly()) {
+    return { scheduled: false, pending: false, restarting: false, planOnly: true, plannedAction: "windows-asar-handoff", exe, asar };
+  }
   // Expand Windows 8.3 aliases before comparing with Get-Process.Path.
   try { exe = fs.realpathSync(exe); } catch { /* launch errors stay visible below */ }
   const start = io.spawn || spawn;

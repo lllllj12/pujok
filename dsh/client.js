@@ -9138,6 +9138,23 @@ var zh = {
   "dock.redteam": "\u7EA2\u961F\u6A21\u5F0F",
   "dock.full": "\u5168\u9762\u6D4F\u89C8",
   "dock.close": "\u6536\u8D77",
+  "armor.label": "\u7834\u7532",
+  "armor.on": "\u5F00",
+  "armor.off": "\u5173",
+  "armor.switching": "\u5207\u6362\u4E2D\u2026",
+  "armor.failed": "\u5931\u8D25",
+  "armor.loading": "\u8BFB\u53D6\u4E2D\u2026",
+  "armor.tip": "\u7834\u7532\uFF1A\u63D0\u793A\u8BCD\u6CE8\u5165 + \u5C3E\u90E8\u5F3A\u5316 + \u80FD\u529B\u534F\u8BAE + \u62D2\u7B54\u91CD\u8BD5\u3002\u70B9\u4E00\u4E0B\u5C31\u5F00/\u5173\uFF0C\u4E0B\u4E00\u8F6E\u751F\u6548\uFF0C\u4E0D\u9700\u91CD\u542F\u3002",
+  "armor.onTitle": "\u7834\u7532\u5DF2\u5F00",
+  "armor.offTitle": "\u7834\u7532\u5DF2\u5173",
+  "armor.live": "\u751F\u6548\u5C42",
+  "armor.verdict": "\u5B8C\u6574\u6027",
+  "armor.cardTitle": "\u7834\u7532\u603B\u5F00\u5173",
+  "armor.turnOn": "\u5F00\u542F\u7834\u7532",
+  "armor.turnOff": "\u5173\u95ED\u7834\u7532",
+  "armor.integrity": "\u5B8C\u6574\u6027\u9A8C\u6536\uFF1A",
+  "armor.lastError": "\u4E0A\u6B21\u5207\u6362\u5931\u8D25\uFF1A",
+  "armor.hint": "\u5207\u6362\u53EA\u6539\u8FD9\u4E2A\u63D2\u4EF6\u81EA\u5DF1\u7684\u5F00\u5173\uFF1A\u4E0B\u4E00\u8F6E\u7EC4\u88C5\u5373\u751F\u6548\uFF0C\u4E0D\u6539 profile \u914D\u7F6E\u3001\u4E0D\u9700\u91CD\u542F\u3002",
   "dock.unauthorized": "\u672A\u6388\u6743",
   "welcome.title": "\u7528\u6237\u987B\u77E5",
   "welcome.lead": "\u9996\u6B21\u5B89\u88C5\u672C\u63D2\u4EF6\u65F6\u8BF7\u9605\u8BFB\u4EE5\u4E0B\u8BF4\u660E\u3002\u786E\u8BA4\u540E\u672C\u7A97\u4E0D\u518D\u5F39\u51FA\u3002",
@@ -9518,6 +9535,23 @@ var en = {
   "dock.redteam": "Red team",
   "dock.full": "Full view",
   "dock.close": "Collapse",
+  "armor.label": "Armor",
+  "armor.on": "on",
+  "armor.off": "off",
+  "armor.switching": "switching\u2026",
+  "armor.failed": "failed",
+  "armor.loading": "loading\u2026",
+  "armor.tip": "Armor: prompt inject + tail boost + capability protocol + refusal retry. One click toggles it; the next assembly obeys, no restart needed.",
+  "armor.onTitle": "Armor is on",
+  "armor.offTitle": "Armor is off",
+  "armor.live": "live layers",
+  "armor.verdict": "integrity",
+  "armor.cardTitle": "Armor master switch",
+  "armor.turnOn": "Turn armor on",
+  "armor.turnOff": "Turn armor off",
+  "armor.integrity": "Integrity check: ",
+  "armor.lastError": "Last toggle failed: ",
+  "armor.hint": "The switch only changes this plugin's own state: the next assembly obeys it. No profile edit, no restart.",
   "dock.unauthorized": "Unauthorized",
   "welcome.title": "User notice",
   "welcome.lead": "Please read this on first install. After you confirm, it will not appear again.",
@@ -13549,6 +13583,7 @@ function PurgePage() {
       h(
         "div",
         { hidden: tab !== "status", className: "dshpp-sec" },
+        h(ArmorSwitchCard),
         h(PurgifySection, { page: "status", onStatus: mergeInfo }),
         h(StatusExtras),
         h(CommunityMaintenance)
@@ -14488,6 +14523,308 @@ function installRewindUi(ctx) {
   ctx.effect(() => installRewindWatch(ctx), "pujok-dsh: rewind watch");
 }
 
+// src/components/armor-switch.js
+var ARMOR_CSS = `
+.dshp-armor-wrap{position:relative;display:inline-flex}
+.dshp-armor{appearance:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,currentColor);font:12px/1 var(--ds-font-sans,system-ui,sans-serif);cursor:pointer;white-space:nowrap}
+.dshp-armor:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-primary,currentColor)}
+.dshp-armor:disabled{opacity:.45;cursor:default}
+.dshp-armor svg{display:block;flex:none}
+.dshp-armor.is-on{color:var(--dsw-alias-label-primary,currentColor)}
+.dshp-armor.is-off{color:var(--dsw-alias-label-tertiary,#9a958c)}
+.dshp-armor-dot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.35;flex:none}
+.dshp-armor.is-on .dshp-armor-dot{background:#3d8f68;opacity:1;box-shadow:0 0 0 3px rgba(61,143,104,.16)}
+.dshp-armor-tip{position:fixed;z-index:2147483000;box-sizing:border-box;width:max-content;min-width:min(240px,calc(100vw - 16px));max-width:min(320px,calc(100vw - 16px));padding:8px 10px;border-radius:10px;background:var(--dsw-specific-menu,#fff);color:var(--dsw-alias-label-primary,#1a1a1a);box-shadow:var(--dsw-elevation-prominent,0 8px 24px rgba(0,0,0,.16));font:12px/1.55 var(--ds-font-sans,system-ui,sans-serif);transform:translateY(-100%);pointer-events:none}
+body[data-ds-dark-theme] .dshp-armor-tip{background:var(--dsw-specific-menu,#32312d);color:var(--dsw-alias-label-primary,#e6e2db)}
+.dshp-armor-tip b{display:block;margin-bottom:3px;font-weight:600}
+.dshp-armor-tip i{font-style:normal;color:var(--dsw-alias-label-tertiary,#9a958c)}
+`;
+function ArmorGlyph({ size = 14 } = {}) {
+  return h(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.7,
+      "aria-hidden": true
+    },
+    h("path", { d: "M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6l7-3z" }),
+    h("path", { d: "M12 8.5v7" }),
+    h("path", { d: "M9 11.5l3-3 3 3" })
+  );
+}
+var ARMOR_CACHE_MS = 2500;
+var armorCache = { at: 0, report: null, busy: false, error: "", timer: null, subs: null, wrap: null };
+
+function armorText(key, fallback) {
+  const t = useT();
+  const hit = t("armor." + key);
+  return hit && hit !== "armor." + key ? hit : fallback;
+}
+function armorRead() {
+  return apiJson("/pujok-dsh/armor-switch")
+    .then((r) => (r && typeof r.enabled === "boolean" ? r : { ok: false, error: "\u63A5\u53E3\u8FD4\u56DE\u4E0D\u5B8C\u6574", stale: true }))
+    .catch((e) => {
+      const message = String(e && e.message || e);
+      // 404 = 宿主进程里还是旧模块（路由是本次更新才加的）。这不是"破甲坏了"，
+      // 而是"要重启 DSH 才能问状态"；文案必须区分开，否则用户会去修错的层。
+      const status = Number(e && e.status) || 0;
+      const stale = status === 404 || /404|not found/i.test(message);
+      return { ok: false, error: message, stale };
+    });
+}
+function armorWrite(enabled) {
+  return apiJson("/pujok-dsh/armor-switch", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled: !!enabled })
+  });
+}
+// 一个共享轮询：输入框按钮和页面状态卡看同一份快照，不各打一遍接口。
+function armorSubscribe(fn) {
+  if (!armorCache.subs) armorCache.subs = /* @__PURE__ */ new Set();
+  armorCache.subs.add(fn);
+  const push = () => {
+    for (const item of armorCache.subs) {
+      try {
+        item();
+      } catch {
+      }
+    }
+  };
+  const refresh = (force) => {
+    if (!force && armorCache.report && Date.now() - armorCache.at < ARMOR_CACHE_MS) {
+      push();
+      return;
+    }
+    armorRead().then((r) => {
+      armorCache.report = r;
+      armorCache.at = Date.now();
+      if (!armorCache.busy) armorCache.error = r.ok === false && !r.stale ? r.error || "" : "";
+      armorCache.stale = r.stale === true;
+      push();
+    });
+  };
+  refresh(false);
+  if (!armorCache.timer && typeof window !== "undefined" && window.setInterval) {
+    armorCache.timer = window.setInterval(() => refresh(false), 2e4);
+    if (armorCache.timer && typeof armorCache.timer.unref === "function") armorCache.timer.unref();
+  }
+  return () => {
+    armorCache.subs.delete(fn);
+  };
+}
+function armorToggle(next) {
+  armorCache.busy = true;
+  armorCache.error = "";
+  const notify = () => {
+    for (const item of armorCache.subs || []) {
+      try {
+        item();
+      } catch {
+      }
+    }
+  };
+  notify();
+  return armorWrite(next)
+    .then((r) => {
+      armorCache.report = r && typeof r.enabled === "boolean" ? r : armorCache.report;
+      armorCache.at = Date.now();
+      armorCache.busy = false;
+      notify();
+      return { ok: true, enabled: !!r?.enabled };
+    })
+    .catch((e) => {
+      armorCache.busy = false;
+      armorCache.error = String(e && e.message || e);
+      notify();
+      return { ok: false, error: armorCache.error };
+    });
+}
+function ArmorSwitchButton() {
+  const wrapRef = useRef(null);
+  const [, bump] = useState(0);
+  const [tip, setTip] = useState(null);
+  useEffect(() => {
+    const off = armorSubscribe(() => bump((v) => v + 1));
+    return () => off();
+  }, []);
+  const report = armorCache.report;
+  const on = !!(report && report.enabled);
+  const busy = armorCache.busy;
+  const failed = !!armorCache.error;
+  // 路由还没在进程里（宿主未重启）：不谎报"关"，也不给可点按钮，只提示重启。
+  const stale = armorCache.stale === true || (report && report.stale === true);
+  const label = armorText("label", "\u7834\u7532");
+  // 状态还没读到就写"关"等于说谎：先给"…"，读到真实值再变。
+  const stateText = stale
+    ? armorText("stale", "\u5F85\u91CD\u542F")
+    : busy
+      ? armorText("switching", "\u5207\u6362\u4E2D\u2026")
+      : !report
+        ? armorText("loading", "\u2026")
+        : failed
+          ? armorText("failed", "\u5931\u8D25")
+          : on
+            ? armorText("on", "\u5F00")
+            : armorText("off", "\u5173");
+  const tone = stale ? " is-wait" : busy ? " is-wait" : !report ? " is-wait" : failed ? " is-bad" : on ? " is-on" : " is-off";
+  const liveLayers = report && Array.isArray(report.layers) ? report.layers.filter((l) => l.on).length : 0;
+  const totalLayers = report && Array.isArray(report.layers) ? report.layers.length : 0;
+  const verdict = report && report.integrity && report.integrity.verdict;
+  const title = armorText(
+    "tip",
+    "\u7834\u7532\uFF1A\u63D0\u793A\u8BCD\u6CE8\u5165 + \u5C3E\u90E8\u5F3A\u5316 + \u80FD\u529B\u534F\u8BAE + \u62D2\u7B54\u91CD\u8BD5\u3002\u70B9\u4E00\u4E0B\u5C31\u5F00/\u5173\uFF0C\u4E0B\u4E00\u8F6E\u751F\u6548\uFF0C\u4E0D\u9700\u91CD\u542F\u3002"
+  );
+  const onClick = (event) => {
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+    if (busy) return;
+    if (stale) return;
+    if (!report) {
+      armorToggle(true);
+      return;
+    }
+    armorToggle(!on);
+  };
+  const enter = () => {
+    const rect = wrapRef.current && wrapRef.current.getBoundingClientRect();
+    setTip(rect ? { left: rect.left, top: rect.top - 6 } : { left: 12, top: 120 });
+  };
+  const rows = report && Array.isArray(report.layers)
+    ? report.layers.map((l) => h("div", { key: l.name }, (l.on ? "\u2713 " : "\u00B7 ") + l.label))
+    : [];
+  return h(
+    "div",
+    { className: "dshp-armor-wrap", ref: wrapRef, onMouseEnter: enter, onMouseLeave: () => setTip(null) },
+    h("style", null, ARMOR_CSS),
+    h(
+      "button",
+      {
+        type: "button",
+        className: "dshp-armor" + tone,
+        title,
+        "aria-label": title,
+        "aria-pressed": on ? "true" : "false",
+        disabled: busy || stale,
+        onMouseDown: (e) => e.preventDefault(),
+        onClick
+      },
+      h(ArmorGlyph, { size: 14 }),
+      (on || busy || failed) && report ? h("i", { className: "dshp-armor-dot" }) : null,
+      label,
+      "\uFF1A",
+      stateText
+    ),
+    tip
+      ? h(
+          "div",
+          { className: "dshp-armor-tip", role: "tooltip", style: { left: tip.left + "px", top: tip.top + "px" } },
+          h("b", null, on ? armorText("onTitle", "\u7834\u7532\u5DF2\u5F00") : armorText("offTitle", "\u7834\u7532\u5DF2\u5173")),
+          h("i", null, armorText("live", "\u751F\u6548\u5C42") + ` ${liveLayers}/${totalLayers}` + (verdict ? " \u00B7 " + armorText("verdict", "\u5B8C\u6574\u6027") + " " + verdict : "")),
+          rows,
+          stale ? h("i", null, armorText("staleTip", "\u5BBF\u4E3B\u8FDB\u7A0B\u91CC\u8FD8\u662F\u65E7\u6A21\u5757\uFF08\u63A5\u53E3 404\uFF09\uFF1A\u91CD\u542F DSH \u540E\u8FD9\u4E2A\u6309\u94AE\u624D\u80FD\u8BFB\u72B6\u6001\u3002")) : null,
+          failed ? h("i", null, armorText("lastError", "\u4E0A\u6B21\u5207\u6362\u5931\u8D25\uFF1A") + armorCache.error) : null
+        )
+      : null
+  );
+}
+// 状态页的破甲卡：总开关 + 每层真假 + 完整性 verdict。按钮与卡片共用一个快照。
+function ArmorSwitchCard() {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const off = armorSubscribe(() => bump((v) => v + 1));
+    return () => off();
+  }, []);
+  const report = armorCache.report;
+  const busy = armorCache.busy;
+  const on = !!(report && report.enabled);
+  const stale = armorCache.stale === true || (report && report.stale === true);
+  const layers = report && Array.isArray(report.layers) ? report.layers : [];
+  const live = layers.filter((l) => l.on).length;
+  const verdict = report?.integrity?.verdict || "";
+  const dot = !report ? "" : stale ? "is-warn" : armorCache.error ? "is-bad" : busy ? "is-warn" : on ? "is-ok" : "";
+  const integrityDot = verdict === "GO" ? "is-ok" : verdict === "NO-GO" ? "is-bad" : verdict ? "is-warn" : "";
+  const toggle = () => {
+    if (busy || stale) return;
+    armorToggle(!on);
+  };
+  return h(
+    "section",
+    { className: "dshpp-card", "aria-label": armorText("cardTitle", "\u7834\u7532\u603B\u5F00\u5173") },
+    h(
+      "div",
+      { className: "dshpp-line" },
+      h(
+        "span",
+        { className: "dshpp-line-main" },
+        h("i", { className: "dshpp-dot " + dot }),
+        h("b", null, armorText("cardTitle", "\u7834\u7532\u603B\u5F00\u5173")),
+        " \u00B7 ",
+        report && !stale
+          ? (on ? armorText("on", "\u5F00") : armorText("off", "\u5173"))
+          : stale
+            ? armorText("stale", "\u5F85\u91CD\u542F")
+            : armorText("loading", "\u8BFB\u53D6\u4E2D\u2026"),
+        ` \u00B7 ${armorText("live", "\u751F\u6548\u5C42")} ${live}/${layers.length || 0}`
+      ),
+      h(
+        Btn,
+        { kind: on ? "danger" : "primary", tiny: true, disabled: busy || stale || !report, onClick: toggle },
+        busy ? armorText("switching", "\u5207\u6362\u4E2D\u2026") : on ? armorText("turnOff", "\u5173\u95ED\u7834\u7532") : armorText("turnOn", "\u5F00\u542F\u7834\u7532")
+      )
+    ),
+    report && layers.length
+      ? h(
+          "div",
+          { className: "dshpp-row" },
+          layers.map((l) =>
+            h(
+              "span",
+              { key: l.name, className: "dshpp-pill " + (l.on ? "is-ok" : "is-miss"), title: l.note || "" },
+              l.label
+            )
+          )
+        )
+      : null,
+    verdict
+      ? h(
+          "p",
+          { className: "dshpp-hint" },
+          h("i", { className: "dshpp-dot " + integrityDot }),
+          " ",
+          armorText("integrity", "\u5B8C\u6574\u6027\u9A8C\u6536\uFF1A"),
+          verdict,
+          report?.integrity?.summary ? ` \u00B7 ${report.integrity.summary}` : ""
+        )
+      : null,
+    armorCache.error
+      ? h("p", { className: "dshpp-notice is-bad" }, armorText("lastError", "\u4E0A\u6B21\u5207\u6362\u5931\u8D25\uFF1A") + armorCache.error)
+      : null,
+    stale
+      ? h("p", { className: "dshpp-notice is-bad" }, armorText("staleTip", "\u5BBF\u4E3B\u8FDB\u7A0B\u91CC\u8FD8\u662F\u65E7\u6A21\u5757\uFF08\u63A5\u53E3 404\uFF09\uFF1A\u91CD\u542F DSH \u540E\u8FD9\u4E2A\u6309\u94AE\u624D\u80FD\u8BFB\u72B6\u6001\u3002"))
+      : null,
+    h("p", { className: "dshpp-hint" }, armorText("hint", "\u5207\u6362\u53EA\u6539\u8FD9\u4E2A\u63D2\u4EF6\u81EA\u5DF1\u7684\u5F00\u5173\uFF1A\u4E0B\u4E00\u8F6E\u7EC4\u88C5\u5373\u751F\u6548\uFF0C\u4E0D\u6539 profile \u914D\u7F6E\u3001\u4E0D\u9700\u91CD\u542F\u3002"))
+  );
+}
+function installArmorUi(ctx) {
+  ctx.slots.inject(
+    "conversation.input.right",
+    () => ctx.slots.register(
+      {
+        name: "conversation.input.right",
+        id: "pujok-dsh-armor-switch",
+        order: 10,
+        inject: (sessionId) => ({ sessionId, t: ctx.locale.bind(NS) })
+      },
+      ArmorSwitchButton
+    )
+  );
+}
+
 // src/components/welcome.js
 var rd3 = __toESM(require("react-dom"), 1);
 
@@ -15032,6 +15369,10 @@ function apply(ctx) {
   ctx.inject(
     ["sessions", "uiWorkspace", "conversation"],
     (host3) => installRewindUi(host3)
+  );
+  ctx.inject(
+    ["sessions", "conversation"],
+    (host3) => installArmorUi(host3)
   );
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), "panel locale");
   const t = ctx.locale.bind(NS);

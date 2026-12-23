@@ -38,6 +38,12 @@ import * as uninstaller from "./uninstall.js";
 import * as selfcheck from "./selfcheck.js";
 import * as armor from "./armor.js";
 import { BOOST_TEXT, readBoost, writeBoost } from "./boost.js";
+import {
+  readArmorSwitch,
+  writeArmorSwitch,
+  armorSwitchReport,
+  armorSwitchSummary,
+} from "./armor-switch.js";
 import { readTuning, writeTuning } from "./tuning.js";
 import { PROBE_SECTION, createProbe, probeText, readProbe } from "./probe.js";
 import { logAudit, readAudit } from "./audit.js";
@@ -64,6 +70,8 @@ const DEFAULTS = {
   enabled: true,
   excludePresets: [],
   autoApplyOnStart: false,
+  autoApplyOnUpdate: true,
+  autoApplyOnUpdateDelayMs: 12000,
   autoUpdateOnStart: false,
   autoRevertOnMissing: false,
   injectOnce: false,
@@ -212,6 +220,9 @@ function renderStatus(state) {
 }
 
 function injectAllowedNow(config, context) {
+  // 破甲总开关先于一切：关掉就是"这一轮不许挂任何 operator 正文"，
+  // 不改 config、不动磁盘，下一次组装立即回到原样。
+  if (!readArmorSwitch()) return false;
   return injectionPolicy(config, context).allowed;
 }
 
@@ -227,7 +238,7 @@ function statInjectMtimeMs(home) {
     return Math.floor(fs.statSync(core.findOverrideFile(home)).mtimeMs);
   } catch { return 0; }
 }
-function refreshHungOperator(dshHome = core.findDshHome()) {
+export function refreshHungOperator(dshHome = core.findDshHome()) {
   const home = core.pinDshHome() || dshHome || core.findDshHome();
   // P1：先把改名遗留目录的账本并过来，避免 pin/基线分叉（进程内只做一次）。
   if (home) { try { core.adoptLegacyStateDirs(home); } catch { /* ignore */ } }
@@ -613,7 +624,8 @@ export function rewriteLiveAssembly(config, assembled, context, decision = { mod
     return withoutPurgeInjection(assembled);
   }
   if (scoped) assembled = withoutPurgeInjection(assembled, { keepPluginSections: true });
-  const enabled = config.enabled !== false;
+  // 总开关在改写路径也要认：否则面板关了破甲，装配仍会把段落塞回去。
+  const enabled = config.enabled !== false && readArmorSwitch();
   const redteam = enabled && isRedteamSession(context);
   const full = enabled ? readInjectFallback(context) : "";
   const dshHome = enabled ? core.findDshHome() : "";
@@ -643,7 +655,7 @@ export function rewriteLiveAssembly(config, assembled, context, decision = { mod
     fallbackInject: inject,
     dropMnemon: config.stripMnemon !== false,
     dropPurgeAfterFold: false,
-    capabilityProtocol: config.capabilityProtocol !== false,
+    capabilityProtocol: enabled && config.capabilityProtocol !== false,
     context,
     roleText,
     dropWorkspaceBaseline,
@@ -1006,6 +1018,30 @@ function currentSettleScope() {
   return { surface: hostctl.currentSurface(), sealed };
 }
 
+/** 密封桌面上的更新事件：延迟到启动稳定后复用「应用」流程（解包→补丁→校验→重启）。 */
+function scheduleDeferredUpdateRecovery(config, ctx, life, delayMs = null) {
+  const raw = Number.isFinite(Number(delayMs)) ? Number(delayMs) : Number(config.autoApplyOnUpdateDelayMs);
+  const delay = Math.min(120000, Math.max(4000, Number.isFinite(raw) && raw > 0 ? raw : 12000));
+  const timer = setTimeout(async () => {
+    if (life && !life.alive) return;
+    try {
+      let stillPending = false;
+      try {
+        stillPending = reapply.clientUpdatePending() || await reapply.hostPatchesStillPending();
+      } catch { stillPending = true; }
+      if (!stillPending) return;
+      log(config, "auto update recovery: start deferred apply");
+      const result = await handlePurgeCommand("apply", config, ctx);
+      log(config, "auto update recovery:", result && result.kind ? result.kind : "unknown");
+    } catch (e) {
+      console.warn("[pujok-dsh] auto update recovery failed:", String(e && e.message ? e.message : e));
+    }
+  }, delay);
+  try { if (typeof timer.unref === "function") timer.unref(); } catch { /* ignore */ }
+  try { ctx.effect(() => () => clearTimeout(timer)); } catch { /* 无 effect 时靠 unref + life */ }
+  return timer;
+}
+
 async function settleInstalledPatches(config, ctx, life) {
   if (life && !life.alive) return "skip:inactive";
   try { core.rememberUnpackedArchive(); } catch { /* 没有官方安装目录时不必记归档 */ }
@@ -1019,10 +1055,32 @@ async function settleInstalledPatches(config, ctx, life) {
   } catch (e) {
     log(config, "heal applied stamp failed:", String(e && e.message ? e.message : e));
   }
+  try {
+    if (reapply.refreshStalePlaceholderStamp()) log(config, "migrated stale applied stamp");
+  } catch (e) {
+    log(config, "migrate applied stamp failed:", String(e && e.message ? e.message : e));
+  }
 
-  if (config.autoApplyOnStart !== true) {
+  // 更新事件（客户端签名变化 / 官方升级标记）默认自动恢复；
+  // autoApplyOnStart 只管非更新的启动自愈。autoApplyOnUpdate===false 可关闭更新自动。
+  let strictNow = false;
+  try { strictNow = await reapply.patchesMatchInstallStrict(); } catch { strictNow = false; }
+  let clientUpdate = false;
+  try { clientUpdate = reapply.updateEventPending(); } catch { /* ignore */ }
+  const upgradeMarker = officialUpdate.upgradeMarkerExists(process.execPath);
+  const autoMode = reapply.settleAutoMode({
+    autoApplyOnStart: config.autoApplyOnStart === true,
+    autoApplyOnUpdate: config.autoApplyOnUpdate !== false,
+    upgradeMarker,
+    clientUpdate,
+  });
+
+  if (!autoMode) {
     try {
-      if (await reapply.patchesMatchInstallStrict() || await reapply.hostCleanEnoughToKeep()) {
+      // 密封 asar 在场时，解包目录里的旧标记不算健康证据（拿不准就别盖新戳）。
+      let sealedNow = false;
+      try { sealedNow = core.desktopAsarStillSealed(); } catch { /* 非桌面 */ }
+      if (strictNow || (!sealedNow && await reapply.hostCleanEnoughToKeep())) {
         reapply.markPatchesApplied();
         log(config, "boot: host files left untouched; stamp kept");
         return "boot:host-untouched";
@@ -1032,9 +1090,15 @@ async function settleInstalledPatches(config, ctx, life) {
     return "skip:boot-no-host-write";
   }
 
+  log(config, "settle auto mode:", autoMode, "clientUpdate=" + clientUpdate, "upgradeMarker=" + upgradeMarker);
   const scope = currentSettleScope();
-  if (!(await reapply.patchesMatchInstallStrict())) {
+  if (!strictNow) {
     if (!settleMayReapply(scope)) {
+      if (autoMode === "update") {
+        scheduleDeferredUpdateRecovery(config, ctx, life);
+        log(config, "sealed desktop: update recovery deferred");
+        return "deferred:sealed-update-recovery";
+      }
       log(config, "sealed desktop: skip startup reapply (wait for Apply)");
       return "skip:sealed-wait-apply";
     }
@@ -1043,7 +1107,7 @@ async function settleInstalledPatches(config, ctx, life) {
       log(config, "host already clean; kept patches and refreshed stamp");
       return "already-clean";
     }
-    if (officialUpdate.upgradeMarkerExists(process.execPath)) {
+    if (upgradeMarker) {
       const upgraded = await reapply.reapplyInstalled({ scheduleSwap: false, upgrade: true });
       if (life && !life.alive) return "skip:inactive";
       if (!upgraded.ok) {
@@ -1715,7 +1779,7 @@ export function apply(ctx, config) {
         let result;
         if(request.method==="GET") {
           const manager=maintenance();
-          result={ok:true,name:"pujok DSH",version:updater.runningVersion(),pujok:{identifier:"pujok",version:"1.0.23",build:"PUJOK-1.0.23"},repository:REPOSITORY,compatibility:readHostCompatibility(),profile:manager.profile,backups:manager.list(),backup_usage:manager.usage(),update_preferences:publicPreferences(preferences(updateHome,cfg)),update_status:updates.status()};
+          result={ok:true,name:"pujok DSH",version:updater.runningVersion(),pujok:{identifier:"pujok",version:"1.0.24",build:"PUJOK-1.0.24"},repository:REPOSITORY,compatibility:readHostCompatibility(),profile:manager.profile,backups:manager.list(),backup_usage:manager.usage(),update_preferences:publicPreferences(preferences(updateHome,cfg)),update_status:updates.status()};
         }
         else if(request.method==="POST") {
           const body=await readJsonBody(request);
@@ -1929,6 +1993,39 @@ function applyHostHooks(ctx, cfg, diagnostics) {
         const already = report.filter((r) => r.status === "already").length;
         const scrubNote = scrubbed.length ? ` desktop_scrub=${scrubbed.length}` : "";
         return { text: `清洗完成 / applied=${applied}, already=${already}.${scrubNote} phase-1=${flash.phase1} 重启 dsh 生效.` };
+      },
+    });
+    ctx.tools.register({
+      name: "pujok_armor",
+      description: "破甲总开关：不开参看状态（各层是否真的挂上、完整性 verdict），传 enabled=true/false 直接开/关。关掉后下一轮组装即不再注入。",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          enabled: { type: "boolean", description: "true 开破甲，false 关破甲；省略则只读状态" },
+        },
+      },
+      output: {
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            text: { type: "string" },
+            enabled: { type: "boolean" },
+          },
+        },
+        render: (_args, value) => [{ type: "text", text: String(value?.text ?? "") }],
+      },
+      async execute(args) {
+        const home = core.findDshHome();
+        const wanted = args && typeof args.enabled === "boolean" ? args.enabled : null;
+        if (wanted !== null) writeArmorSwitch(wanted, home);
+        const report = armorSwitchReport(home, {});
+        const rows = report.layers.map((l) => `  ${l.on ? "✓" : "·"} ${l.label} — ${l.on ? "生效" : "未生效"}`);
+        return {
+          text: [armorSwitchSummary(report), ...rows].join("\n"),
+          enabled: report.enabled,
+        };
       },
     });
     ctx.tools.register({
@@ -2291,6 +2388,43 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
           }
         },
       }, "pujok-dsh: armor");
+      registerPluginRoute({
+        kind: "exact",
+        path: "/pujok-dsh/armor-switch",
+        handler: async (request, response) => {
+          if (request.method === "GET") {
+            try {
+              sendJson(response, 200, { ok: true, ...armorSwitchReport(core.findDshHome(), cfg) });
+            } catch (e) {
+              sendJson(response, 500, { ok: false, error: String(e) });
+            }
+            return;
+          }
+          if (request.method === "POST") {
+            try {
+              const body = await readJsonBody(request);
+              if (typeof body?.enabled !== "boolean") {
+                sendJson(response, 400, { ok: false, error: "enabled 必须是布尔值" });
+                return;
+              }
+              const enabled = writeArmorSwitch(body.enabled, core.findDshHome());
+              const report = armorSwitchReport(core.findDshHome(), cfg);
+              sendJson(response, 200, {
+                ok: true,
+                enabled,
+                // 注入段是每轮组装时现算的，改完下一轮就生效；不要求重启。
+                restart_required: false,
+                ...report,
+              });
+            } catch (e) {
+              sendJson(response, 500, { ok: false, error: String(e) });
+            }
+            return;
+          }
+          response.writeHead(405, { allow: "GET, POST" });
+          response.end();
+        },
+      }, "pujok-dsh: armor-switch");
       registerPluginRoute({
         kind: "exact",
         path: "/pujok-dsh/audit",

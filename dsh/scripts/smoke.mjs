@@ -68,7 +68,7 @@ try {
 
   // 4) bundle patch 里的条目名与包名一致
   const yml = fs.readFileSync(path.join(pkgDir, "cordis.patch.yml"), "utf8");
-  for (const needle of ["dsh-purge-community", "dsh-purge-community/presets-plugin", "dsh-purge-community/redteam"])
+  for (const needle of ["pujok-dsh", "pujok-dsh/presets-plugin", "pujok-dsh/redteam"])
     if (!yml.includes(needle)) problems.push(`cordis.patch.yml 缺少 ${needle}`);
   if (!problems.length) ok("bundle patch 条目完整");
 

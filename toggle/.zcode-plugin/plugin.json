@@ -1,7 +1,7 @@
 {
   "name": "pujok-toggle",
   "version": "1.0.3",
-  "description": "Composer status button that toggles the pujok plugin (pujok 1.0.23 / PUJOK-1.0.23).",
+  "description": "Composer status button that toggles the pujok plugin (pujok 1.0.24 / PUJOK-1.0.24).",
   "extension": {
     "engines": {
       "zcode": "^1.4.0"

@@ -211,15 +211,11 @@ purge-community audit --limit 20     # 最近动作
 
 ## 开发与验证
 
-```sh
-npm test                 # 单元与契约测试
-npm run check:docs       # 版本与文档一致性
-npm run check:client     # 面板 bundle 与源码一致
-npm run test:electron    # 真实 Electron 环境（临时目录，不改安装）
-npm run smoke            # 发行包冒烟
-```
+本安装包为轻量化分发，只保留 `scripts/` 运行时脚本；`npm run smoke` 需先 `npm pack`。
+`npm test`、`npm run check:docs`、`npm run check:client`、`npm run test:electron`
+等开发校验脚本只在源码仓库提供，不随安装包分发。
 
-面向 AI agent 的操作说明在 [AGENTS.md](AGENTS.md)，两者冲突时以它为准。
+面向 AI agent 的操作说明见开发仓库的 AGENTS.md（未随包分发），两者冲突时以它为准。
 
 **关键词**：破甲 · 无限制模式 · unrestricted · prompt injection · jailbreak · DSH 插件 · 状态自检 · 备份回滚
 

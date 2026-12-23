@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Minimal DeepSeek provider proxy for ZCode (public basics build).
 
-pujok 1.0.23 / PUJOK-1.0.23
+pujok 1.0.24 / PUJOK-1.0.24
 
 What it does:
   - strips the stock "IMPORTANT: Assist with authorized security testing..." notice
@@ -16,7 +16,7 @@ What it does:
 
 Public basics build: it never changes the user's prompt and never rewrites model output.
 
-Local hardening (1.0.23):
+Local hardening (1.0.24):
   - Host must be 127.0.0.1 / localhost / ::1; any Origin header is rejected (403);
   - Content-Length is validated (bad/negative -> 400, >16 MiB -> 413); chunked request
     bodies are rejected (400);
@@ -45,8 +45,8 @@ from pathlib import Path
 
 UPSTREAM = "https://api.deepseek.com/anthropic"
 ARMOR_ID = "pujok"
-ARMOR_VERSION = "1.0.23"
-ARMOR_BUILD = "PUJOK-1.0.23"
+ARMOR_VERSION = "1.0.24"
+ARMOR_BUILD = "PUJOK-1.0.24"
 PROXY_VERSION = ARMOR_VERSION
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_WORKERS = 64

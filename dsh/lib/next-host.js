@@ -139,19 +139,27 @@ export function shimDirStatus(dir) {
     ps1: "missing",
     bin: "missing",
   };
-  if (!dir) return { ...out, injected: 0, present_no_inject: 0, missing: SHIM_LAUNCHER_NAMES.length, summary: "no-shim-dir" };
+  /* Windows 上 core.patchShim 有意不注入 dsh.cmd（会闪控制台、npm 会重写它），反而剥掉旧钉入；
+     期望集合只算 dsh.ps1 + dsh，否则状态页永远显示 half-injected。
+     非 Windows 仍按三种形态全算，保持旧行为。 */
+  const expected = process.platform === "win32"
+    ? SHIM_LAUNCHER_NAMES.filter((name) => name !== "dsh.cmd")
+    : [...SHIM_LAUNCHER_NAMES];
+  if (!dir) return { ...out, injected: 0, present_no_inject: 0, missing: expected.length, expected: expected.length, summary: "no-shim-dir" };
   out.cmd = shimLauncherState(path.join(dir, "dsh.cmd"));
   out.ps1 = shimLauncherState(path.join(dir, "dsh.ps1"));
   out.bin = shimLauncherState(path.join(dir, "dsh"));
-  const states = [out.cmd, out.ps1, out.bin];
+  const stateOf = { "dsh.cmd": out.cmd, "dsh.ps1": out.ps1, dsh: out.bin };
+  const states = expected.map((name) => stateOf[name]);
+  out.expected = expected.length;
   out.injected = states.filter((s) => s === "injected").length;
   out.present_no_inject = states.filter((s) => s === "present-no-inject").length;
   out.missing = states.filter((s) => s === "missing").length;
   out.summary = out.present_no_inject
     ? "half-injected"
-    : out.missing === SHIM_LAUNCHER_NAMES.length
+    : out.missing === expected.length
       ? "missing"
-      : out.injected === SHIM_LAUNCHER_NAMES.length
+      : out.injected === expected.length
         ? "injected"
         : "partial";
   return out;
