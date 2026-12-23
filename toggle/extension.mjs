@@ -31,8 +31,12 @@ function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
+const MAX_JSON_BYTES = 512 * 1024;
+
 function readJson(file) {
   try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > MAX_JSON_BYTES) return null;
     return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
     return null;
@@ -41,9 +45,21 @@ function readJson(file) {
 
 function atomicWrite(file, text) {
   ensureDir(path.dirname(file));
-  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(tmp, text, "utf8");
-  fs.renameSync(tmp, file);
+  // 唯一临时名 + fsync + replace；失败清 tmp，避免半截 JSON / 残留垃圾。
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  let fd;
+  try {
+    fd = fs.openSync(tmp, "w");
+    fs.writeSync(fd, text, 0, "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    throw err;
+  }
 }
 
 export function readEnabled() {
@@ -56,8 +72,20 @@ export function readEnabled() {
 }
 
 function syncConfig(enabled) {
-  const cfg = readJson(CONFIG_FILE);
-  if (!cfg || typeof cfg !== "object") return true; // no ZCode config yet: state is authoritative
+  let raw;
+  try {
+    raw = fs.readFileSync(CONFIG_FILE, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return true; // no ZCode config yet: state is authoritative
+    return false; // unreadable config: never claim synced
+  }
+  let cfg;
+  try {
+    cfg = JSON.parse(raw);
+  } catch {
+    return false; // corrupt config: leave the user's file alone, report failure
+  }
+  if (!cfg || typeof cfg !== "object") return false;
   if (!fs.existsSync(CONFIG_BAK)) {
     try { fs.copyFileSync(CONFIG_FILE, CONFIG_BAK); } catch { /* backup is best effort */ }
   }
@@ -69,6 +97,14 @@ function syncConfig(enabled) {
 }
 
 function applyEnabled(enabled) {
+  let prevState = null;
+  try { prevState = fs.readFileSync(STATE_FILE, "utf8"); } catch { /* no prior state */ }
+  const rollback = () => {
+    try {
+      if (prevState === null) fs.unlinkSync(STATE_FILE);
+      else atomicWrite(STATE_FILE, prevState);
+    } catch { /* best effort */ }
+  };
   try {
     atomicWrite(
       STATE_FILE,
@@ -84,10 +120,17 @@ function applyEnabled(enabled) {
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
   }
+  let synced = false;
   try {
-    syncConfig(enabled);
+    synced = syncConfig(enabled);
   } catch (err) {
-    return { ok: false, error: `state saved but config sync failed: ${String((err && err.message) || err)}` };
+    rollback();
+    return { ok: false, error: `config sync failed (state rolled back): ${String((err && err.message) || err)}` };
+  }
+  if (!synced) {
+    // 半应用态：state 已翻、config 没写成（损坏/不可读）。回滚 state，别让界面说"已开启"而宿主不同意。
+    rollback();
+    return { ok: false, error: "config.json unreadable or corrupt; state rolled back (config untouched)" };
   }
   return { ok: true };
 }

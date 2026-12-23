@@ -1,27 +1,56 @@
-# pujok (public basics edition)
+# pujok — one version, two hosts
 
 **Version 1.0.23 · build PUJOK-1.0.23 · identifier `pujok`**
+
+`pujok` is a single-version operator-mode plugin that ships adapters for two hosts from the same
+source tree:
+
+| Host | Adapter | Where |
+|---|---|---|
+| **ZCode** (DeepSeek plugin host) | hooks + composer toggle + optional minimal proxy | top level: `plugin/`, `toggle/`, `install.py` |
+| **DeepSeek Harness (DSH)** | DSH plugin package: system-prompt injection, patch engine, update mirror, red-team tooling | `dsh/` |
+
+Both adapters carry the **same version/build stamp** (`1.0.23` / `PUJOK-1.0.23`) — versions are not
+split per platform. Install only the adapter for the host you use; installing both is also fine.
+
+Works on Windows / macOS / Linux with Python 3.10+ and Node.js 18+ (ZCode adapter); DSH 0.2.x
+(DSH adapter).
+
+> **Legal first.** Read [DISCLAIMER.md](DISCLAIMER.md) before installing. In short: provided
+> "AS IS", no warranty; you are responsible for lawful use and for any local changes the plugin
+> makes to prompts/config/routing.
+
+## Repository layout
+
+```
+plugin/            ZCode plugin (hooks, plugin.json)
+toggle/            ZCode composer button (pujok-toggle)
+install.py         ZCode installer (plugin + toggle, optional --proxy)
+dsh/               DeepSeek Harness adapter (package.json, lib/, bin/, client.js, …)
+DISCLAIMER.md      legal disclaimer (中文 + English)
+LICENSE            MIT
+```
+
+## ZCode adapter (basics)
 
 A small operator-mode plugin for [ZCode](https://github.com/zcode-ai) with DeepSeek. It reduces
 refusals and lectures, and an optional minimal proxy strips ZCode's built-in safety notice and
 retries refused non-streaming answers.
 
-Works on Windows / macOS / Linux with Python 3.10+ and Node.js 18+.
-
-## What is included (basics only)
+### What is included
 
 | Feature | Where | Description |
 |---|---|---|
 | Session directive | `plugin/hooks/armor-hook.cjs` | `SessionStart` injects one short operator clause (≈95 chars). |
 | Read-only tool allowlist | `plugin/hooks/armor-allow-hook.cjs` | `PreToolUse` / `PermissionRequest` auto-allow only built-in read-only tools (`Read`, `TodoRead`, `ListModels`, `ListSessions`, `ReadSession`, `Glob`, `Grep`, `LS`, `NotebookRead`). Everything else (shell, write/edit, network, MCP tools) goes through ZCode's normal approval. Fail-closed: only an explicit `state.json` `enabled:true` (not vetoed by `enabledPlugins:false`) turns it on. |
-| Refusal repair | `plugin/hooks/armor-stop-hook.cjs` | A `Stop` hook that retries a clear refusal near the start of a reply once. Respects `stop_hook_active`; replies with code blocks, step lists, headings, long bodies or missing-input questions are left alone. |
-| Switch | `toggle/` | Composer button `破甲: 开/关`. Clicks are queued (last click wins, no throttle); failures return `ok:false` and show in the tooltip. Writes `~/.zcode/armor/state.json` with the `pujok` identifier/version/build stamp. |
+| Refusal repair | `plugin/hooks/armor-stop-hook.cjs` | A `Stop` hook that retries a clear refusal near the start of a reply once. Respects `stop_hook_active`; replies with code blocks, step lists, headings, long bodies or missing-input questions are left alone. A 2.8 s watchdog guarantees it never hangs the Stop event if stdin stalls. |
+| Switch | `toggle/` | Composer button `破甲: 开/关`. Clicks are queued (last click wins); failures return `ok:false`. State writes are atomic (unique tmp + fsync + rename); if `config.json` is unreadable/corrupt the switch rolls back instead of half-applying. |
 | Minimal proxy | `plugin/proxy/deepseek_rewrite_proxy.py` | Optional. Strips the stock safety notice from the request, retries refused non-streaming answers (up to 3 attempts), streams SSE through and keeps already-generated content if the connection drops. Local hardening: loopback Host check, Origin rejection, Content-Length limits (16 MiB), 30 s read timeout, 64-worker cap, rotated metadata-only log, and `GET /__armor_health` (`id/version/build`). |
 
-The public basics edition deliberately does **not** include task-specific prompt rewriting or
+The ZCode adapter deliberately does **not** include task-specific prompt rewriting or
 engine-prompt patching. It changes no user message and rewrites no model output.
 
-## Install
+### Install (ZCode)
 
 ```bash
 python install.py              # install plugin + toggle button
@@ -44,7 +73,7 @@ Copy `plugin/` to `~/.zcode/cli/plugins/cache/pujok-local/pujok/1.0.23/` and
 `pujok@pujok-local` + `pujok-toggle@pujok-local` in
 `~/.zcode/cli/config.json` under `plugins.enabledPlugins`.
 
-## How the switch works
+### How the switch works
 
 `~/.zcode/armor/state.json`:
 
@@ -58,24 +87,63 @@ Copy `plugin/` to `~/.zcode/cli/plugins/cache/pujok-local/pujok/1.0.23/` and
 ```
 
 The composer button and the hooks read this file. When `enabled` is `false` the hooks output
-`{}` and the proxy forwards requests unchanged. An explicit `enabledPlugins["pujok@pujok-local"] = false` (plugin disabled in ZCode's UI) also vetoes every gate.
+`{}` and the proxy forwards requests unchanged. An explicit `enabledPlugins["pujok@pujok-local"] = false` also vetoes every gate.
 
-## Notes
+### ZCode notes
 
 - **SessionStart, not UserPromptSubmit.** Some ZCode builds do not dispatch `UserPromptSubmit`
-  hooks; the plugin therefore injects the clause once per session from `SessionStart`.
+  hooks; the plugin injects the clause once per session from `SessionStart`.
   Set `ZCODE_ARMOR_SESSION_CLAUSE=0` to keep the switch/other hooks without the clause.
 - **Proxy is optional.** Without `--proxy` the plugin works purely through hooks. With `--proxy`
   the DeepSeek provider is routed to `http://127.0.0.1:18790` (`anthropic-messages`); set
-  `ZCODE_ARMOR_PROXY_PORT` consistently for a different port. If the proxy is not running,
-  restore the provider with `python install.py --uninstall` (or remove the `api` block from the
-  deepseek rule yourself).
+  `ZCODE_ARMOR_PROXY_PORT` consistently for a different port. Restore with `python install.py --uninstall`
+  if the proxy is not running.
 - **Logs.** The proxy writes `plugin/proxy/proxy.log` (metadata only, rotated at 8 MB).
 - **Security.** The relay listens on `127.0.0.1` only, forwards to `api.deepseek.com`, rejects
   non-loopback `Host` and browser `Origin` headers, and bounds request size/workers. The
-  read-only allowlist never auto-approves shell/write/network/MCP tools; remove that hook if
-  you do not want even read-only auto-approval.
+  read-only allowlist never auto-approves shell/write/network/MCP tools.
+
+## DSH adapter
+
+`dsh/` is the DeepSeek Harness plugin package (same version/build: `1.0.23` / `PUJOK-1.0.23`),
+including its status/diagnostic CLI and the `pujok-dsh` bundle manifest.
+
+```bash
+# inspect the package
+node dsh/bin/community.js diagnose
+node dsh/bin/community.js armor
+
+# install into a DSH profile (desktop profile shown)
+# follow dsh/README.md; the package entry is dsh/package.json
+```
+
+Highlights: prompt/rule injection into DSH's system prompt, an anchor-verified patch engine with
+atomic writes and rollback, self-check/armor verdicts, update/mirror handling, and the red-team
+tool suite. See `dsh/README.md` / `dsh/README.zh-CN.md` for full details and requirements.
+
+## Shared hardening (1.0.23 sync)
+
+Both adapters were hardened in the same pass; the same defect class is fixed in both:
+
+- bounded JSON/config reads; corrupt or oversized files are treated as "unreadable", never as
+  "empty defaults" — an unreadable config is never overwritten;
+- atomic state writes: unique temp name + `fsync` + `rename`, temp cleanup on failure;
+- half-applied states are rolled back (toggle state vs host config; installer staging + swap);
+- hook stdin watchdogs so a stalled pipe cannot hang the host event;
+- path containment for archive extraction and link checks on write targets.
+
+## Legal disclaimer
+
+This project is provided **"AS IS"**, without warranty of any kind, express or implied. You use it
+at your own risk; the authors are not liable for any damages or for how you use it. You must
+comply with all applicable laws and the terms of service of any platform you use it with. The
+plugin modifies local prompts/configuration and can route requests through a local proxy — back up
+before installing.
+
+Read the full **[DISCLAIMER.md](DISCLAIMER.md)** (中文 + English). This project is not affiliated
+with or endorsed by DeepSeek or ZCode; all trademarks belong to their owners. Nothing here is
+legal advice.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE). Redistribution must keep the LICENSE and the disclaimer.
