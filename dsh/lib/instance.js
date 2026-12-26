@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { desktopCliFromResources, desktopPackageManager } from "./desktop-cli.js";
 import path from "node:path";
 import { diskFs } from "./extract-asar.js";
-import { desktopIdentity } from "./desktop-identity.js";
+import { desktopIdentity, sealedHostEvidence } from "./desktop-identity.js";
 
 function canonical(file, reader) {
   try {
@@ -405,6 +405,30 @@ export function diagnosticHost(options = {}) {
         "这是独立 CLI/脚本运行时的正常现象；要验收请设 DSH_BASE=<安装根>/resources/app/dsh 后重跑",
       );
       return "";
+    }
+    // 0.3.0+：运行时收进 app.asar（根下 dsh/node_modules/@deepseek-ai）；物理 app/ 尚未解包时
+    // 用归档内证据定位。Electron 的 fs 可直接读归档内部；普通 Node CLI 退回解包后的预期路径。
+    const sealedArchive = path.join(resources, "app.asar");
+    let sealedArchivePresent = false;
+    try { sealedArchivePresent = reader.statSync(sealedArchive).isFile(); }
+    catch (error) { if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error; }
+    let appDirPresent = false;
+    try { reader.statSync(path.join(resources, "app")); appDirPresent = true; }
+    catch (error) { if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error; }
+    if (!appDirPresent && sealedArchivePresent) {
+      const evidence = sealedHostEvidence(resources);
+      if (evidence) {
+        const virtual = options.reader || fs;
+        const inside = path.join(sealedArchive, evidence.relative);
+        const probe = probeAiBase(inside, virtual);
+        if (probe.usable || probe.reason === "unreadable") {
+          noteLocate("resolved", inside);
+          return inside;
+        }
+        const expected = path.join(resources, "app", evidence.relative);
+        noteLocate("layout-absent", "宿主仍在只读 app.asar 中；解包后的预期目标 " + expected);
+        return expected;
+      }
     }
     for (const layout of ["app", "app.asar.unpacked"]) {
       const root = path.join(resources, layout);

@@ -3,6 +3,14 @@
 (()=>{const __PURGE_MODULE_URL__ = typeof document !== 'undefined' ? document.currentScript?.src : undefined;
 window.__ModuleLoader__.load({id:"pujok-dsh",factory:(require)=>{
 var module={exports:{}};var exports=module.exports;
+// @pujok-ui-version-line —— 由 scripts/stamp-client-version.mjs 按同包 package.json 盖；0.0.0 = 未盖章。
+var PUJOK_UI_VERSION = "1.1.0";
+function pujokUiStamped() { return typeof PUJOK_UI_VERSION === "string" && PUJOK_UI_VERSION !== "" && PUJOK_UI_VERSION !== "0.0.0"; }
+function pujokUiVersion(status) {
+  if (pujokUiStamped()) return PUJOK_UI_VERSION;
+  var b = status && status.plugin_version;
+  return typeof b === "string" && b ? b : "\u2026";
+}
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -13278,7 +13286,7 @@ function SettingsRoot(props = {}) {
       h(
         "span",
         { className: "dshpp-native-badge" },
-        (true ? "\u793E\u533A\u7248 " : "\u72EC\u7ACB\u754C\u9762 ") + "1.6.93"
+        (true ? "\u793E\u533A\u7248 " : "\u72EC\u7ACB\u754C\u9762 ") + pujokUiVersion(backendStatus)
       )
     ),
     h(CompatibilityNote, { status: backendStatus }),
@@ -13435,7 +13443,7 @@ function StatusStrip({ info }) {
       "span",
       { className: "dshpp-strip-item" },
       "\u63D2\u4EF6 ",
-      h("b", null, info?.plugin_version || "1.6.93")
+      h("b", null, pujokUiVersion(info))
     )
   );
 }
@@ -13497,11 +13505,155 @@ function VersionNotice({ info }) {
     );
   }
   const backend = info?.plugin_version;
-  if (!backend || backend === "1.6.93") return null;
+  if (!backend || !pujokUiStamped() || backend === PUJOK_UI_VERSION) return null;
   return h(
     "p",
     { className: "dshpp-warn", role: "status" },
-    `\u5B98\u65B9\u7248\u672C ${backend}\uFF1B\u754C\u9762 ${"1.6.93"}\u3002\u4E24\u8005\u4E0D\u4E00\u81F4\u65F6\u8BBE\u7F6E\u53EF\u80FD\u4E0D\u751F\u6548\uFF0C\u8BF7\u66F4\u65B0\u5230\u540C\u4E00\u7248\u672C\u540E\u91CD\u542F DSH\u3002`
+    `\u5B98\u65B9\u7248\u672C ${backend}\uFF1B\u754C\u9762 ${PUJOK_UI_VERSION}\u3002\u4E24\u8005\u4E0D\u4E00\u81F4\u65F6\u8BBE\u7F6E\u53EF\u80FD\u4E0D\u751F\u6548\uFF0C\u8BF7\u66F4\u65B0\u5230\u540C\u4E00\u7248\u672C\u540E\u91CD\u542F DSH\u3002`
+  );
+}
+function RuntimeControls() {
+  const [cfg, setCfg] = useState(null);
+  const [tune, setTune] = useState(null);
+  const [presetText, setPresetText] = useState("");
+  const [excludeText, setExcludeText] = useState("");
+  const [sessionText, setSessionText] = useState("");
+  const [effort, setEffort] = useState("max");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [open, setOpen] = useState(false);
+  const load = useCallback(() => {
+    Promise.all([apiJson("/pujok-dsh/inject-config"), apiJson("/pujok-dsh/tuning")]).then(([a, b]) => {
+      if (a && a.ok) {
+        setCfg(a.config);
+        setPresetText((a.config.includePresets || []).join(", "));
+        setExcludeText((a.config.excludePresets || []).join(", "));
+        setSessionText((a.config.excludeSessions || []).join(", "));
+      }
+      if (b) {
+        setTune(b);
+        if (b.thinkingEffort) setEffort(b.thinkingEffort);
+      }
+    }).catch((e) => setMsg(String(e?.message || e)));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const post = async (url, body, done) => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await apiJson(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (done) done(r);
+      setMsg("已保存，下一轮生效");
+    } catch (e) {
+      setMsg(String(e?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const parseList = (s) => String(s || "").split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
+  const saveInject = () => {
+    const layers = cfg?.layers || {};
+    return post("/pujok-dsh/inject-config", {
+      enabled: cfg?.enabled !== false,
+      layers: { main: layers.main !== false, boost: layers.boost !== false, protocol: layers.protocol !== false },
+      presetMode: cfg?.presetMode || "all",
+      includePresets: parseList(presetText),
+      excludePresets: parseList(excludeText),
+      excludeSessions: parseList(sessionText),
+      expectedRevision: cfg?.revision
+    }, (r) => { if (r?.config) setCfg(r.config); });
+  };
+  const toggleLayer = (key) => {
+    if (!cfg) return;
+    const layers = Object.assign({ main: true, boost: true, protocol: true }, cfg.layers || {});
+    layers[key] = layers[key] === false;
+    setCfg(Object.assign({}, cfg, { layers }));
+  };
+  const toggleEnabled = () => { if (cfg) setCfg(Object.assign({}, cfg, { enabled: cfg.enabled === false })); };
+  const setPresetMode = (e) => { if (cfg) setCfg(Object.assign({}, cfg, { presetMode: e.target.value })); };
+  const paused = Boolean(tune?.paused);
+  const t = tune?.tuning || {};
+  const box = (checked, onChange, label) => h(
+    "label",
+    { style: { display: "inline-flex", alignItems: "center", gap: "6px", marginRight: "14px" } },
+    h("input", { type: "checkbox", checked: !!checked, onChange }),
+    label
+  );
+  return h(
+    "div",
+    { className: "dshpp-card", style: { marginBottom: "12px" } },
+    h(
+      "div",
+      { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
+      h(
+        "div",
+        null,
+        h("h3", { style: { margin: 0 } }, "运行范围与开关"),
+        h("p", { className: "dshpp-muted", style: { margin: "4px 0 0" } }, paused ? "当前 profile 已暂停：注入、重试与自动应用均关闭。" : "按预设/会话与分层控制注入；更改在下一轮组装生效。")
+      ),
+      h(
+        "div",
+        { style: { display: "flex", gap: "6px" } },
+        h(Btn, { tiny: true, onClick: () => setOpen(!open) }, open ? "收起" : "展开"),
+        h(Btn, { tiny: true, onClick: load, disabled: busy }, "刷新")
+      )
+    ),
+    open ? h(
+      "div",
+      { style: { marginTop: "10px", display: "grid", gap: "10px" } },
+      msg ? h("p", { className: "dshpp-muted", role: "status" }, msg) : null,
+      h(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+        h(Btn, {
+          kind: paused ? "primary" : void 0,
+          tiny: true,
+          disabled: busy,
+          onClick: () => post("/pujok-dsh/pause", { action: paused ? "resume" : "pause" }, (r) => setTune(Object.assign({}, tune, { paused: r.paused })))
+        }, paused ? "恢复运行" : "暂停运行"),
+        paused ? null : h(Btn, {
+          tiny: true,
+          disabled: busy,
+          onClick: () => post("/pujok-dsh/pause", { action: "pause", revertHost: true }, () => setTune(Object.assign({}, tune, { paused: true })))
+        }, "完全停用（还原补丁）"),
+        cfg ? box(cfg.enabled !== false, toggleEnabled, "启用注入总开关") : null,
+        cfg ? box(cfg.layers?.main !== false, () => toggleLayer("main"), "主提示层") : null,
+        cfg ? box(cfg.layers?.boost !== false, () => toggleLayer("boost"), "强化段") : null,
+        cfg ? box(cfg.layers?.protocol !== false, () => toggleLayer("protocol"), "能力协议层") : null
+      ),
+      cfg ? h(
+        "div",
+        { style: { display: "grid", gap: "6px" } },
+        h("label", { className: "dshpp-muted" }, "预设范围"),
+        h("select", { value: cfg.presetMode || "all", onChange: setPresetMode, style: { padding: "6px", borderRadius: "6px" } },
+          h("option", { value: "all" }, "全部预设"),
+          h("option", { value: "exclude" }, "排除指定预设"),
+          h("option", { value: "allowlist" }, "仅白名单预设")),
+        h("input", { type: "text", value: presetText, onChange: (e) => setPresetText(e.target.value), placeholder: "白名单预设 ID（逗号分隔）", style: { padding: "6px", borderRadius: "6px" } }),
+        h("input", { type: "text", value: excludeText, onChange: (e) => setExcludeText(e.target.value), placeholder: "排除预设 ID（逗号分隔）", style: { padding: "6px", borderRadius: "6px" } }),
+        h("input", { type: "text", value: sessionText, onChange: (e) => setSessionText(e.target.value), placeholder: "排除会话 ID（逗号分隔）", style: { padding: "6px", borderRadius: "6px" } }),
+        h("div", null, h(Btn, { kind: "primary", tiny: true, disabled: busy, onClick: saveInject }, "保存范围"))
+      ) : null,
+      h(
+        "div",
+        { style: { borderTop: "1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))", paddingTop: "8px", display: "grid", gap: "6px" } },
+        h("div", { className: "dshpp-muted" }, "重试与推理（下一次请求生效）"),
+        h(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+          box(t.refusalRetry === true, () => post("/pujok-dsh/tuning", { refusalRetry: !(t.refusalRetry === true) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "拒答自动重试"),
+          box(t.refusalRetryEffort === "off", () => post("/pujok-dsh/tuning", { rescue: !(t.refusalRetryEffort === "off") }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "纯文本救援（重试时 off）")
+        ),
+        h(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+          h("span", { className: "dshpp-muted" }, "新会话默认推理档"),
+          h("select", { value: effort, onChange: (e) => setEffort(e.target.value), style: { padding: "6px", borderRadius: "6px" } },
+            ["off", "low", "medium", "high", "max"].map((x) => h("option", { key: x, value: x }, x))),
+          h(Btn, { tiny: true, disabled: busy, onClick: () => post("/pujok-dsh/tuning", { reasoningEffort: effort }, (r) => { if (r?.thinkingEffort) setEffort(r.thinkingEffort); }) }, "保存推理档")
+        )
+      )
+    ) : null
   );
 }
 function PurgePage() {
@@ -13551,7 +13703,7 @@ function PurgePage() {
           true ? h(
             "span",
             { className: "dshpp-page-ver" },
-            "\u793E\u533A\u7248 1.6.93"
+            "\u793E\u533A\u7248 " + pujokUiVersion(info)
           ) : null
         )
       )
@@ -13584,6 +13736,7 @@ function PurgePage() {
         "div",
         { hidden: tab !== "status", className: "dshpp-sec" },
         h(ArmorSwitchCard),
+        h(RuntimeControls),
         h(PurgifySection, { page: "status", onStatus: mergeInfo }),
         h(StatusExtras),
         h(CommunityMaintenance)

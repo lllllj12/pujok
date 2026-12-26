@@ -145,7 +145,7 @@ export function atomicFiles(fs = hostFs, options = {}) {
   }
 
   function atomicWriteSync(file, content, encoding = "utf8", options = {}) {
-    const mode = modeOf(file, true) ?? options.mode, tmp = temporary(file);
+    const mode = options.exactMode ?? modeOf(file, true) ?? options.mode, tmp = temporary(file);
     const dir = path.dirname(file);
     fs.mkdirSync(dir, { recursive: true });
     sweepStaleTemporaries(dir);
@@ -154,6 +154,9 @@ export function atomicFiles(fs = hostFs, options = {}) {
       // writeFile's mode is masked by umask. Apply the exact previous rwx bits
       // before publication, preserving private configs as well as executables.
       if (mode !== undefined) fs.chmodSync(tmp, mode);
+      // Callers that guard against a concurrent state change can re-check the
+      // target immediately before publication; a throw leaves the old file intact.
+      if (typeof options.beforeRename === "function") options.beforeRename();
       renameSyncRetry(tmp, file);
       syncDir(dir);
     } catch (error) {

@@ -2771,6 +2771,47 @@ function nestedPkg(aiBase, pkg, ...rel) {
   ];
 }
 
+/** 0.3.0+ 把浏览器会话 cookie 名的生成搬到 dsh-host-authentication-token；旧宿主仍在 dsh-client-connection。 */
+function cookieNameTarget(aiBase, root) {
+  const hasDigest = (fp) => {
+    try {
+      if (!isFile(fp)) return false;
+      const text = fs.readFileSync(fp, "utf8");
+      // 原始锚点或已落地的 #91 标记都算：重复应用时仍要选中同一个文件（幂等）。
+      return /encodeBase64Url\(createHash\("sha256"\)\.update\(authority\)\.digest\(\)\)/.test(text)
+        || text.includes("[dsh-purge] cookie-name-ignore-port");
+    } catch {
+      return false;
+    }
+  };
+  const direct = [
+    ...nestedPkg(aiBase, "dsh-client-connection", "lib", "index.js"),
+    ...(root ? [path.join(root, "packages", "connection", "client-connection", "lib", "index.js")] : []),
+  ];
+  const hit = direct.find(hasDigest);
+  if (hit) return hit;
+  const split = nestedPkg(aiBase, "dsh-host-authentication-token", "lib", "index.js").find(hasDigest);
+  if (split) return split;
+  return firstExisting(direct);
+}
+
+/** 0.3.0-rc.5+ 把 dsh-tools 的流水线实现拆进 lib/shared-<hash>.js 分块。 */
+function dshToolsSharedChunks(aiBase) {
+  const dirs = [
+    path.join(aiBase, "dsh-tools", "lib"),
+    path.join(aiBase, "dsh", "node_modules", "@deepseek-ai", "dsh-tools", "lib"),
+  ];
+  const out = [];
+  for (const dir of dirs) {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      if (/^shared-.*\.js$/i.test(name)) out.push(path.join(dir, name));
+    }
+  }
+  return out;
+}
+
 function packageRootFromAiBase(aiBase) {
   try {
     const base = fs.realpathSync(path.join(aiBase, "dsh-base"));
@@ -2939,10 +2980,7 @@ function computeTargetFiles(aiBase, dshHome) {
     ]),
     // 浏览器会话 cookie 的取名处（browser-auth）；桌面端每次随机端口，官方按
     // host:port 派生 cookie 名 → 每次启动新增一条，见 #91。
-    "client-connection": firstExisting([
-      ...nestedPkg(aiBase, "dsh-client-connection", "lib", "index.js"),
-      ...(root ? [path.join(root, "packages", "connection", "client-connection", "lib", "index.js")] : []),
-    ]),
+    "client-connection": cookieNameTarget(aiBase, root),
     "compaction-instant-client": allExisting([
       path.join(dshHome, "profiles", "web", "node_modules", "dsh-compaction-instant", "src", "client.js"),
       path.join(dshHome, "profiles", "web", ".dsh-module-fallback", "node_modules", "dsh-compaction-instant", "src", "client.js"),
@@ -3095,8 +3133,10 @@ function computeTargetFiles(aiBase, dshHome) {
       ...nestedPkg(aiBase, "dsh-tools", "lib", "types", "ptc.js"),
     ]),
     // 0.2.2：审批回退 / run_code 教学 / 交付物提示词都搬了家，按新包登记。
+    // 0.3.0-rc.5+：dsh-tools 的实现拆进 lib/shared-<hash>.js 分块，审批代码在那里。
     "dsh-tools-pipeline": allExisting([
       ...nestedPkg(aiBase, "dsh-tools", "lib", "pipeline.js"),
+      ...dshToolsSharedChunks(aiBase),
     ]),
     "dsh-tools-pipeline-types": allExisting([
       ...nestedPkg(aiBase, "dsh-tools", "lib", "types", "pipeline.js"),
@@ -3115,6 +3155,22 @@ function computeTargetFiles(aiBase, dshHome) {
       ...nestedPkg(aiBase, "dsh-skill-badge", "lib", "index.js"),
     ]),
   };
+  // 0.3.0+ 把系统提示词更新/组装逻辑拆到 dsh-system-prompt；旧宿主仍在 dsh-agent-loop。
+  // 只有拆分后的文件确实承载 prompt update 时才行指向它，否则沿用 agent-loop（与上游 1.8.24 一致）。
+  try {
+    const split = firstExisting([
+      path.join(aiBase, "dsh-system-prompt", "lib", "index.js"),
+      ...(root ? [path.join(root, "packages", "core", "system-prompt", "lib", "index.js")] : []),
+    ]);
+    if (split && /systemPromptUpdate|assembleSystemAdmission/.test(fs.readFileSync(split, "utf8"))) {
+      files["prompt-update"] = [split];
+    } else if (files["agent-loop"] && files["agent-loop"].length) {
+      files["prompt-update"] = files["agent-loop"].slice();
+    }
+  } catch { /* 读取失败时退回 agent-loop，由逐条诊断上报 */ }
+  if (!files["prompt-update"] && files["agent-loop"] && files["agent-loop"].length) {
+    files["prompt-update"] = files["agent-loop"].slice();
+  }
     return filterTargetFiles(files);
   } finally {
     _patchTargetAiBase = prevTarget;

@@ -1,7 +1,7 @@
 {
   "name": "pujok-dsh",
-  "version": "1.0.24",
-  "description": "Pujok DSH adapter (build PUJOK-1.0.24): status self-check, prompt/rule management, local backup and rollback for DeepSeek Harness.",
+  "version": "1.1.0",
+  "description": "Pujok DSH adapter (build PUJOK-1.1.0): status self-check, prompt/rule management, granular injection scope, runtime controls and local backup/rollback for DeepSeek Harness.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -35,12 +35,17 @@
     "README.zh-CN.md",
     "LICENSE",
     "NOTICE.md",
-    "CONTRIBUTORS.md"
+    "CONTRIBUTORS.md",
+    "LEGAL.md"
   ],
   "scripts": {
     "embed-prompt": "node scripts/embed-default-prompt.mjs",
     "diagnose": "node bin/community.js diagnose",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test:armor": "node --test test/armor-engine.test.mjs",
+    "check:armor": "node --check lib/armor/config.mjs && node --check lib/armor/refusal.mjs && node --check lib/armor/shape.mjs && node --check lib/armor/stream.mjs && node --check lib/armor/state.mjs && node --check lib/armor/reframe.mjs && node --check lib/armor/frames.mjs && node --check lib/armor/resources.mjs",
+    "stamp-version": "node scripts/stamp-client-version.mjs",
+    "check-version": "node scripts/stamp-client-version.mjs --check"
   },
   "license": "MIT",
   "keywords": [
@@ -87,11 +92,11 @@
     },
     "install": {
       "preferred": "tarball",
-      "tarball": "https://github.com/lllllj12/pujok/releases/download/v1.0.24/pujok-dsh-1.0.24.tgz",
+      "tarball": "https://github.com/lllllj12/pujok/releases/download/v1.1.0/pujok-dsh-1.1.0.tgz",
       "git": "https://github.com/lllllj12/pujok.git"
     },
     "compatibility": {
-      "dsh": ">=0.2.1-rc.1 <0.3.0",
+      "dsh": ">=0.2.1-rc.1 <0.4.0-0 || 0.4.0-alpha.1",
       "profiles": [
         "desktop",
         "web"
@@ -104,9 +109,17 @@
         "0.2.1-rc.5": "compatible",
         "0.2.2-alpha.2": "unknown",
         "0.2.2-rc.1": "compatible",
-        "0.2.2-rc.2": "compatible"
+        "0.2.2-rc.2": "compatible",
+        "0.2.2-rc.3": "compatible",
+        "0.3.0-rc.1": "compatible",
+        "0.3.0-rc.2": "compatible",
+        "0.3.0-rc.3": "compatible",
+        "0.3.0-rc.4": "compatible",
+        "0.3.0-rc.5": "compatible",
+        "0.4.0-alpha.1": "compatible"
       }
-    }
+    },
+    "version": "1.1.0"
   },
   "publishConfig": {
     "access": "public"
@@ -158,7 +171,7 @@
   "pujok": {
     "identifier": "pujok",
     "plugin_id": "pujok@pujok-local",
-    "version": "1.0.24",
-    "build": "PUJOK-1.0.24"
+    "version": "1.1.0",
+    "build": "PUJOK-1.1.0"
   }
 }

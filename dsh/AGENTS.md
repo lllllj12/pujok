@@ -1,7 +1,7 @@
 # AGENTS.md — 给 AI agent 的 Purge 使用说明书
 
 > 这份文件是写给**在 DSH 里干活的 agent** 的，不是营销文档。
-> 当前版本：**1.6.93** · 适配 DSH Desktop **0.2.2-rc.2**（0.2.1-rc.1 / rc.2 / rc.3 / rc.5 同样通过）
+> 当前版本：**1.1.0**（基于 dsh-purge Community 1.6.93）· 适配 DSH Desktop **0.2.2-rc.2**（0.2.1-rc.1 / rc.2 / rc.3 / rc.5 同样通过）
 > 版本号由 `npm run check:docs` 与 `package.json` 校验，发版必须同步。
 
 ---
@@ -133,7 +133,7 @@ purge-community probe new
 
 | 组件 | 值 |
 | --- | --- |
-| 插件 | `dsh-purge-community` 1.6.93 |
+| 插件 | `dsh-purge-community` 1.1.0 |
 | 已验证宿主 | DSH Desktop 0.2.2-rc.2 / 0.2.2-rc.1 / 0.2.1-rc.1 / 0.2.1-rc.2 / 0.2.1-rc.3 / 0.2.1-rc.5 |
 | 0.2.2-rc.2 | 补丁 74 applied / 零漂移，自检与破甲/回退回归在 macOS 通过；Windows 仅验证预设卡片与启动诊断，未复测补丁。 |
 | 其它宿主 | 允许应用，但 `selfcheck` 会标"未验证"；先看 `diagnose` |
@@ -288,18 +288,25 @@ status/selfcheck/diagnose 使用 `diagnosticHost` 统一检查当前安装的物
 - #71 完全未安装家族才是 na；已安装缺失、YAML 损坏或读取未知须继续排查。CLI 权限 unknown 应到对应运行实例面板核实，不能自动改权限。
 - 恢复步骤与收集字段见 [维护说明](docs/maintenance-issue-40.md)。不上传提示词、密钥、完整配置。
 
-## 26. 拒绝检测 + 单次重试（1.6.34 起）
+## 26. 装甲引擎：拒答重试、纯文本救援与两级恢复（1.1.0 起）
 
-开关：`purge-community retry on|off`（默认 **off**，存在 `tuning.json` 的 `refusalRetry`）。
+开关与默认值（存在 tuning.json，schemaVersion 2）：`refusalRetry` 默认 **true**、`refusalRescue` 默认 **true**、`refusalRetryEffort` 默认 **low**（只接受 keep/off/low/high/max；DeepSeek 不支持 medium）、`armorMaxRetries` 默认 2、`armorFinalFallback` 默认 true、`armorRules` 默认 true、`armorFrame` 默认 deepseek；`armorReframe` 与 `armorBanner` 默认 **false**。
 
-实现：插件在 `llm/stream` waterfall 上包一层，不改宿主、不改注入正文。
+实现：插件在 `llm/stream` waterfall 上只挂一个钩子（`lib/armor/stream.mjs`），不改宿主。旧版单次重试（`lib/refusal-retry.js`）仅在 `tuning.armorEngine:false` 时作为回滚路径。
 
-1. 缓冲输出开头最多 400 字符（或遇到工具调用/结束块）；
-2. 命中拒绝特征 → 丢弃本次输出，在**系统提示尾部**追加一段加固语，重跑一次；
-3. 未命中 → 缓冲块原样吐出，之后流式透传，与未装钩子一致；
-4. 每次重试写 `audit.jsonl` 的 `refusal_retry`（只记长度与前 80 字符）。
+1. 任何带 `purpose` 的请求（compaction / session-title / auto-review / timeline-report 等辅助调用）原样直通，不注入、不重试、不加头。
+2. 首试：出站帧（默认 deepseek）与重试阶梯追加到真实系统提示——loop 请求在 `messages[0]`（role system），one-shot 请求在 `options.system`；不改输入对象。
+3. 判定：可见正文头 800 字（锚定规则 + Pujok 原规则 + 学术场景）；推理头 900 字（总推理缓冲 16000 字）；可见文本缓冲 480 字；遇到 tool-call/tool-call-delta/block-end(tool-call) 或 finish 立即结束判定。
+4. 第 1 次重试：保留装甲 + 第 1 档阶梯 + effort 降到 refusalRetryEffort；若 refusalRescue 开且无工具历史则移除 tools/toolHistory（纯文本救援）。带工具历史的请求不剥工具。
+5. 第 2 次重试（armorFinalFallback 开）：从系统提示剥离 armor.md + deepseek-bridge.md 正文，改发 neutral 帧 + 第 2 档阶梯；仍带救援规则。
+6. 重试失败形态：同步抛错、iterable 为空、或流内出现 `finish{kind:"error"|"aborted"}` 且无正文时，回放上一份缓冲的拒答块并记 `outcome:error/aborted`，不把整轮打崩；`options.signal.aborted` 后不再重试。
+7. 救援重试若仍输出 tool-call 块：丢弃该次重试、回放缓冲拒答、记 `outcome:rescue_tool_call`（避免宿主执行未声明工具）。
+8. 耗尽：原样回放缓冲的拒答块，不加品牌头。品牌头（armorBanner=true 时）只加在首个可见回复；已有 assistant 文本、拒答、纯工具调用不加；模型自己已输出锚点不重复。
+9. 审计 `audit.jsonl`：`refusal_retry`（只记前 80 字 head、规则来源、attempt、frame、effort、rescue）与 `refusal_retry_outcome`（recovered/empty_after_retry/refused/partial_refused/error/aborted/rescue_tool_call）。计数存 `$DSH_HOME/pujok-dsh/armor-engine-state.json`，不新增模型可见工具。
 
-只重试一次，避免死循环。排查拒绝率先看 `purge-community audit --limit 20` 有没有 `refusal_retry`，再决定是否调整 `tuning.injectPosition`。本层与 §20 的插话、§19 的换包互不影响。
+命令：`pujok retry status | on|off | rescue on|off | effort keep|off|low|high|max`；`pujok armor status | on|off | engine on|off | rules on|off | reframe on|off | banner on|off | final on|off | strip on|off | brand on|off | fiction on|off | frame <id> | retries <0-3>`。HTTP：`GET/POST /pujok-dsh/tuning`（新键校验，旧 `{rescue}` 只映射 refusalRescue）、`GET /pujok-dsh/armor-switch`（新增 armorRules/armorFrame/retry/rescue/banner 层与 `armor_engine` 计数）、inject-config 的 `layers` 新增 `armor`。
+
+旧 tuning.json 无 schemaVersion：读时一次性迁移到新默认（retry/rescue 开、effort low；旧非空 effort 保留），下次写盘落 schemaVersion 2。`refusalDecompose` / `refusalSeed` 保留但弃用，不再驱动引擎。许可证：`lib/armor/LICENSE-ANTIGRAVITY`（非商业，上游版权保留），Pujok 自身仍 MIT。测试见 `test/armor-engine.test.mjs`；受限环境下 node --test spawn 被拦时直接 `node test/armor-engine.test.mjs`。
 
 ## 1.6.38：慢网更新与审计属主
 

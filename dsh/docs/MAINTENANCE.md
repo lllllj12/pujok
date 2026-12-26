@@ -1,6 +1,6 @@
 # 维护、迁移与恢复
 
-当前版本 **1.6.93**。包名 `dsh-purge-community`，来源仅本仓库正式 GitHub Releases；保留内部 Cordis ID `dsh-purge`、HTTP `/dsh-purge/*` 及用户数据目录。主安装步骤与镜像故障决策树统一见 [安装指南](INSTALLATION.md)；AGENTS.md（开发仓库内，未随包分发）是 Agent 操作说明。
+当前版本 **1.1.0**（Pujok 1.1.0，基于 dsh-purge Community 1.6.93；并入无限N代装甲引擎，见 docs/releases/1.1.0.md）
 
 > 轻量化发行说明：本安装包只保留运行时脚本（install、bootstrap、redteam-setup、embed-default-prompt、exec-proof、smoke）。历史维护文档里出现的 `scripts/check-*.mjs`、`scripts/verify-*.mjs`、`scripts/*-runtime.mjs` 以及 `npm test`、`npm run check:docs`、`npm run check:client`、`npm run test:electron` 均为源码仓库的开发校验命令，未随本包分发。
 

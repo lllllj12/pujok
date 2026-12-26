@@ -37,6 +37,9 @@ function safeZipName(name) {
   return parts.join("/");
 }
 
+/** Shared with the node-only tar importer: both formats enforce the same path rules. */
+export const safeArchiveName = safeZipName;
+
 function findEocd(buf) {
   const min = Math.max(0, buf.length - 22 - 65535);
   for (let i = buf.length - 22; i >= min; i -= 1) {

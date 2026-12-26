@@ -1,6 +1,8 @@
 # pujok — one version, two hosts
 
-**Version 1.0.24 · build PUJOK-1.0.24 · identifier `pujok`**
+**DSH adapter Version 1.1.0 · build `PUJOK-1.1.0` · identifier `pujok`**
+
+**ZCode adapter Version 1.0.24 · build `PUJOK-1.0.24`**
 
 `pujok` is a single-version operator-mode plugin that ships adapters for two hosts from the same
 source tree:
@@ -10,15 +12,26 @@ source tree:
 | **ZCode** (DeepSeek plugin host) | hooks + composer toggle + optional minimal proxy | top level: `plugin/`, `toggle/`, `install.py` |
 | **DeepSeek Harness (DSH)** | DSH plugin package: system-prompt injection, patch engine, update mirror, red-team tooling | `dsh/` |
 
-Both adapters carry the **same version/build stamp** (`1.0.24` / `PUJOK-1.0.24`) — versions are not
-split per platform. Install only the adapter for the host you use; installing both is also fine.
+The **DSH adapter is now 1.1.0** (`PUJOK-1.1.0`) and has absorbed the 无限N代 armor engine from
+Antigravity-jailbreak v3.5.4 (see the 1.1.0 section below and [ATTRIBUTION.md](ATTRIBUTION.md)).
+The ZCode adapter files remain at 1.0.24 (`PUJOK-1.0.24`). Install only the adapter for the host
+you use.
 
 Works on Windows / macOS / Linux with Python 3.10+ and Node.js 18+ (ZCode adapter); DSH 0.2.x
 (DSH adapter).
 
-> **Legal first.** Read [DISCLAIMER.md](DISCLAIMER.md) before installing. In short: provided
-> "AS IS", no warranty; you are responsible for lawful use and for any local changes the plugin
-> makes to prompts/config/routing.
+> **Legal first.** Read [DISCLAIMER.md](DISCLAIMER.md) and [ATTRIBUTION.md](ATTRIBUTION.md) before installing.
+> In short: provided "AS IS", no warranty; you are responsible for lawful use and for any local
+> changes the plugin makes to prompts/config/routing. DSH 1.1.0 bundles 无限N代 armor-engine materials
+> from **Antigravity-jailbreak v3.5.4** (jianli9158; copyright (c) 2026 无限N代 · 反重力) under its
+> **non-commercial license** — those parts are NOT relicensed as MIT; see
+> [dsh/LEGAL.md](dsh/LEGAL.md) and [dsh/lib/armor/LICENSE-ANTIGRAVITY](dsh/lib/armor/LICENSE-ANTIGRAVITY).
+
+## DSH 1.1.0 — 无限N代 armor engine
+
+- Runtime armor engine merged into the DSH adapter: `refusalRetry` and plain-text rescue `refusalRescue` **default ON**, retry effort `low`, two-stage recovery (retry 1 keeps armor + lowers effort; retry 2 strips armor and switches to the neutral frame), refusal detection on visible text **and** the reasoning trace, opt-in wording map (`armorReframe`, default off) and opt-in brand header (`armorBanner`, default off).
+- `pujok armor` / `pujok retry` CLI, `layers.armor` scope layer, `/pujok-dsh/armor-switch` layer report + counters, and `schemaVersion: 2` tuning migration are included. Full notes: [dsh/docs/releases/1.1.0.md](dsh/docs/releases/1.1.0.md).
+- **Attribution & legal responsibility**: engine/assets are borrowed from **Antigravity-jailbreak (无限N代) v3.5.4** by jianli9158 (upstream Minglink/Antigravity-jailbreak), copyright (c) 2026 无限N代 · 反重力, under the **non-commercial license** preserved at [dsh/lib/armor/LICENSE-ANTIGRAVITY](dsh/lib/armor/LICENSE-ANTIGRAVITY); Pujok's own code stays MIT and its historical upstream dsh-purge Community is MIT. See [ATTRIBUTION.md](ATTRIBUTION.md), [DISCLAIMER.md](DISCLAIMER.md) and [dsh/LEGAL.md](dsh/LEGAL.md). Users are responsible for lawful, compliant use; commercial use of the bundled non-commercial parts requires separate authorization from the original author.
 
 ## Repository layout
 
@@ -105,7 +118,7 @@ The composer button and the hooks read this file. When `enabled` is `false` the 
 
 ## DSH adapter
 
-`dsh/` is the DeepSeek Harness plugin package (same version/build: `1.0.24` / `PUJOK-1.0.24`),
+`dsh/` is the DeepSeek Harness plugin package (version/build: `1.1.0` / `PUJOK-1.1.0`),
 including its status/diagnostic CLI and the `pujok-dsh` bundle manifest.
 
 ```bash

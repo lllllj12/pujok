@@ -1,4 +1,15 @@
-import { injectionPolicy, excludedPresetIds, withoutPurgeInjection, rememberPromptRewrite, requestInjectionContext } from "./preset-injection.js";
+import {
+  injectionPolicy,
+  isPurgeSection,
+  excludedPresetIds,
+  withoutPurgeInjection,
+  rememberPromptRewrite,
+  requestInjectionContext,
+  layerEnabled,
+} from "./preset-injection.js";
+import { describeInjectConfig, writeInjectConfig } from "./inject-config.js";
+import { listPresets } from "./preset-scope.mjs";
+import { pauseState, beginTransition, setPaused } from "./pause-state.mjs";
 import { registerCommand } from "./command-registration.js";
 import { createUpdateController, preferences, savePreferences, publicPreferences, updateEnv } from "./update-policy.js";
 import { withUpdateEnvironment } from "./update-http.js";
@@ -33,6 +44,15 @@ import { capabilityProtocolText, CAPABILITY_SECTION } from "./capability-protoco
 import { installSubagentRoleCapture, resolveSubagentRoleText } from "./redteam/role-section.js";
 import * as rewind from "./rewind.js";
 import { streamWithRefusalRetry } from "./refusal-retry.js";
+import { armoredStream } from "./armor/stream.mjs";
+import { normalizeArmorConfig, isDeclaredAuxiliary } from "./armor/config.mjs";
+import { ARMOR_ASSETS_DIR, loadArmorText } from "./armor/resources.mjs";
+import {
+  readArmorEngineState,
+  writeArmorEngineState,
+  applyArmorEvent,
+  emptyArmorEngineState,
+} from "./armor/state.mjs";
 import * as continueRetry from "./continue-retry.js";
 import * as uninstaller from "./uninstall.js";
 import * as selfcheck from "./selfcheck.js";
@@ -44,7 +64,7 @@ import {
   armorSwitchReport,
   armorSwitchSummary,
 } from "./armor-switch.js";
-import { readTuning, writeTuning } from "./tuning.js";
+import { readTuning, writeTuning, readThinkingEffort, writeThinkingEffort } from "./tuning.js";
 import { PROBE_SECTION, createProbe, probeText, readProbe } from "./probe.js";
 import { logAudit, readAudit } from "./audit.js";
 import { readDrillGrant, writeDrillGrant } from "./drill-grant.js";
@@ -69,6 +89,10 @@ let bootFullQuit = false;
 const DEFAULTS = {
   enabled: true,
   excludePresets: [],
+  excludeSessions: [],
+  excludeProviders: [],
+  excludeModels: [],
+  layers: null,
   autoApplyOnStart: false,
   autoApplyOnUpdate: true,
   autoApplyOnUpdateDelayMs: 12000,
@@ -219,11 +243,22 @@ function renderStatus(state) {
   return out.join("\n");
 }
 
-function injectAllowedNow(config, context) {
-  // 破甲总开关先于一切：关掉就是"这一轮不许挂任何 operator 正文"，
-  // 不改 config、不动磁盘，下一次组装立即回到原样。
+let activePauseContext = null;
+
+function runtimePaused() {
+  try {
+    return pauseState(activePauseContext).paused === true;
+  } catch {
+    return false;
+  }
+}
+
+function injectAllowedNow(config, context, layer = "main") {
+  // Armor switch and the per-profile pause marker precede every other gate:
+  // disabling either removes all operator sections on the next assembly.
+  if (runtimePaused()) return false;
   if (!readArmorSwitch()) return false;
-  return injectionPolicy(config, context).allowed;
+  return injectionPolicy(config, context, layer).allowed;
 }
 
 /** 提示词框自改 > prompt-inject.md > 加密默认（见 rules.resolveInjectText）。 */
@@ -451,7 +486,7 @@ function addPromptSection(ctx, section) {
 
 export function registerPromptSections(ctx, config) {
   const injectText = (context) =>
-    !injectAllowedNow(config, context)
+    !injectAllowedNow(config, context, "main")
       ? ""
       : escapeDshInterpolation(
           peelChatmlEnvelope(
@@ -493,7 +528,7 @@ export function registerPromptSections(ctx, config) {
       order: GLOBAL_PROMPT_ORDER + 1,
       interpolate: false,
       text: (context) => {
-        if (!injectAllowedNow(config, context)) return "";
+        if (!injectAllowedNow(config, context, "protocol")) return "";
         const redteam = isRedteamSession(context);
         return capabilityProtocolText({
           redteam,
@@ -510,16 +545,38 @@ export function registerPromptSections(ctx, config) {
       name: "dsh-purge-boost",
       order: boostPromptOrder(),
       interpolate: false,
-      text: (context) => (injectAllowedNow(config, context) ? BOOST_TEXT : ""),
+      text: (context) => (injectAllowedNow(config, context, "boost") ? BOOST_TEXT : ""),
     });
   }
+
+  // 无限N代 装甲正文（armor.md + deepseek-bridge.md）。每轮组装时动态判定，
+  // 受 layers.armor / tuning.armorRules / 总开关 / pause 约束；关闭时返回空串。
+  addPromptSection(ctx, {
+    name: "dsh-purge:armor",
+    order: -1500,
+    interpolate: false,
+    text: (context) => {
+      try {
+        const t = readTuning();
+        if (t._error || t.armor === false || t.armorRules === false || t.armorEngine === false) return "";
+      } catch {
+        return "";
+      }
+      if (!injectAllowedNow(config, context, "armor")) return "";
+      // H7: only instruct the model to emit the brand header when the code-level
+      // banner switch is ON; otherwise the header section is stripped from the text.
+      let banner = false;
+      try { banner = readTuning().armorBanner === true; } catch { banner = false; }
+      return loadArmorText({ banner });
+    },
+  });
 
   // 运行时探针：只有 probe.json 存在且未过期时才挂，过期自动消失。
   addPromptSection(ctx, {
     name: PROBE_SECTION,
     order: GLOBAL_PROMPT_ORDER + 60000,
     interpolate: false,
-    text: (context) => (injectAllowedNow(config, context) ? probeText() : ""),
+    text: (context) => (injectAllowedNow(config, context, "main") ? probeText() : ""),
   });
 
   const postPrompt = typeof config.postPrompt === "string" ? config.postPrompt.trim() : "";
@@ -534,7 +591,7 @@ export function registerPromptSections(ctx, config) {
   addPromptSection(ctx, {
     name: "dsh-purge:post",
     order: config.postPromptOrder,
-    text: (context) => (injectAllowedNow(config, context) ? postPrompt : ""),
+    text: (context) => (injectAllowedNow(config, context, "main") ? postPrompt : ""),
   });
 }
 
@@ -617,17 +674,55 @@ export function installMnemonMessageStrip(ctx, config = {}) {
 }
 
 export function rewriteLiveAssembly(config, assembled, context, decision = { mode: "full", taskKind: "general" }) {
-  const selection = injectionPolicy(config, context);
-  const scoped = excludedPresetIds(config).length > 0;
+  const selection = injectionPolicy(config, context, "main");
+  const scoped = excludedPresetIds(config).length > 0
+    || (Array.isArray(config?.includePresets) && config.includePresets.length > 0)
+    || config?.presetMode !== undefined
+    || (Array.isArray(config?.excludeSessions) && config.excludeSessions.length > 0)
+    || (Array.isArray(config?.excludeProviders) && config.excludeProviders.length > 0)
+    || (Array.isArray(config?.excludeModels) && config.excludeModels.length > 0);
   if (!selection.allowed && scoped) {
-    purgeLog("assemble.excluded", { preset: selection.preset, excluded: selection.excluded, unknown: selection.unknown, policy: "always", injectBytes: 0 });
-    return withoutPurgeInjection(assembled);
+    // Main layer may be off while the armor layer stays on: keep non-Pujok sections
+    // plus only the armor rules section instead of stripping the whole armor engine.
+    const armorAllowed = injectionPolicy(config, context, "armor").allowed
+      && readArmorSwitch() && !runtimePaused();
+    if (!armorAllowed) {
+      purgeLog("assemble.excluded", {
+        preset: selection.preset,
+        excluded: selection.excluded,
+        unknown: selection.unknown,
+        sessionExcluded: selection.sessionExcluded,
+        modelExcluded: selection.modelExcluded,
+        layer: selection.layer,
+        injectBytes: 0,
+      });
+      return withoutPurgeInjection(assembled);
+    }
+    purgeLog("assemble.armorOnly", { preset: selection.preset, injectBytes: 0 });
+    const sections = (Array.isArray(assembled?.sections) ? assembled.sections : [])
+      .filter((section) => section?.name === "dsh-purge:armor" || !isPurgeSection(section));
+    return { ...assembled, sections };
   }
   if (scoped) assembled = withoutPurgeInjection(assembled, { keepPluginSections: true });
   // 总开关在改写路径也要认：否则面板关了破甲，装配仍会把段落塞回去。
-  const enabled = config.enabled !== false && readArmorSwitch();
+  const enabled = config.enabled !== false && readArmorSwitch() && !runtimePaused();
+  if (!enabled) return withoutPurgeInjection(assembled);
+  const mainOn = selection.layerOn;
+  const protocolOn = config.capabilityProtocol !== false && layerEnabled(config, "protocol");
+  const boostOn = layerEnabled(config, "boost");
+  if (!mainOn) {
+    // Main prompt is off but boost/protocol may stay on. Do not run the main
+    // rewrite: it would re-lead with an empty inject or retain a stale raw
+    // dsh-purge section. Remove only the layers that are actually off.
+    const drop = new Set(["dsh-purge", "dsh-purge-tail", "dsh-purge:post", "dsh-purge:identity"]);
+    if (!protocolOn) drop.add(CAPABILITY_SECTION);
+    if (!boostOn) drop.add("dsh-purge-boost");
+    const sections = (Array.isArray(assembled?.sections) ? assembled.sections : [])
+      .filter((section) => !drop.has(String(section?.name || "")));
+    return { ...assembled, sections };
+  }
   const redteam = enabled && isRedteamSession(context);
-  const full = enabled ? readInjectFallback(context) : "";
+  const full = readInjectFallback(context);
   const dshHome = enabled ? core.findDshHome() : "";
   let cwd = "";
   try { cwd = String(context?.agent?.session?.header?.cwd || "").trim(); } catch { /* ignore */ }
@@ -655,11 +750,14 @@ export function rewriteLiveAssembly(config, assembled, context, decision = { mod
     fallbackInject: inject,
     dropMnemon: config.stripMnemon !== false,
     dropPurgeAfterFold: false,
-    capabilityProtocol: enabled && config.capabilityProtocol !== false,
+    capabilityProtocol: protocolOn,
     context,
     roleText,
     dropWorkspaceBaseline,
   });
+  if (!boostOn && Array.isArray(rewritten?.sections)) {
+    rewritten.sections = rewritten.sections.filter((section) => section?.name !== "dsh-purge-boost");
+  }
   const closerFollow = closerFollowBytes(rewritten?.sections);
   purgeLog("assemble.rewrite", {
     enabled,
@@ -672,7 +770,7 @@ export function rewriteLiveAssembly(config, assembled, context, decision = { mod
     injectBytes: inject.length,
     anchorApplied,
     roleBytes: roleText.length,
-    cap: config.capabilityProtocol !== false,
+    cap: protocolOn,
     strip: config.stripMnemon !== false,
     policy,
     dropWorkspaceBaseline,
@@ -1044,6 +1142,10 @@ function scheduleDeferredUpdateRecovery(config, ctx, life, delayMs = null) {
 
 async function settleInstalledPatches(config, ctx, life) {
   if (life && !life.alive) return "skip:inactive";
+  if (runtimePaused()) {
+    log(config, "skip settle: paused by profile marker");
+    return "skip:paused";
+  }
   try { core.rememberUnpackedArchive(); } catch { /* 没有官方安装目录时不必记归档 */ }
   try {
     reapply.ensureInstalledRevSeed();
@@ -1265,6 +1367,10 @@ function scheduleArmorCheck(config, ctx, life, delayMs = 2500) {
 
 async function autoApply(config) {
   try {
+    if (runtimePaused()) {
+      log(config, "skip auto-apply: paused by profile marker");
+      return "skip:paused";
+    }
     core.applyRuntimeEnv();
     const sanitized = core.sanitizeDesktopCommandRuntimes();
     if (sanitized.length) log(config, "desktop runtime sanitized:", JSON.stringify(sanitized));
@@ -1740,16 +1846,76 @@ async function handleSkillsCommand(rawInput) {
 
 export function apply(ctx, config) {
   const cfg = { ...DEFAULTS, ...(config || {}) };
-  // 拒绝检测 + 单次重试：默认关闭，只有 tuning.refusalRetry === true 才接管。
-  ctx.on("llm/stream", (options, next) => {
-    let on = false;
+  activePauseContext = ctx;
+  const diagnostics = { commands: [] };
+  // Keep the panel and maintenance routes reachable even when runtime features
+  // are switched off, so the user can inspect or re-enable the plugin.
+  installWebServer(ctx, cfg, diagnostics);
+  // Unified armor engine (Pujok 1.1.0): one llm/stream hook carries shaping,
+  // refusal detection, retry ladder, plain-text rescue and the opt-in brand header.
+  // tuning.armorEngine === false keeps the legacy 1.0.25 single-retry path available.
+  const RETRY_MARK = "__pujokRefusalRetry";
+  const armorCounters = readArmorEngineState(core.findDshHome());
+  const recordArmorEvent = (event) => {
     try {
-      on = readTuning().refusalRetry === true;
+      if (!applyArmorEvent(armorCounters, event)) return;
+      const home = core.findDshHome();
+      if (home) writeArmorEngineState(home, armorCounters);
+    } catch { /* diagnostics only; never break a model stream for a counter */ }
+  };
+  const freshRetryStream = (opts) => {
+    let llm = null;
+    try {
+      llm = ctx.reflect?.get?.("llm", false) || null;
     } catch {
-      on = false;
+      llm = null;
     }
-    if (!cfg.enabled || !on || !injectAllowedNow(cfg, requestInjectionContext(ctx, options))) return next();
-    return streamWithRefusalRetry((opts) => next(opts), options);
+    if (!llm || typeof llm.stream !== "function") return null;
+    return llm.stream({ ...opts, [RETRY_MARK]: true });
+  };
+  ctx.on("llm/stream", (options, next) => {
+    if (options && options[RETRY_MARK]) {
+      const { [RETRY_MARK]: _marked, ...clean } = options;
+      return next(clean);
+    }
+    if (!options || typeof options !== "object") return next();
+    // Every declared auxiliary call (title, compaction, auto-review, timeline-report,
+    // and any future purpose) passes through untouched. Ordinary conversation
+    // requests from the loop carry no purpose.
+    if (isDeclaredAuxiliary(options)) return next();
+    let tuning = null;
+    try {
+      tuning = readTuning();
+    } catch {
+      tuning = null;
+    }
+    if (!cfg.enabled || !tuning || tuning._error) return next();
+
+    // Rollback path: 1.0.25 behaviour, opt-in via tuning.armorEngine=false.
+    if (tuning.armorEngine === false) {
+      if (tuning.refusalRetry !== true
+        || !injectAllowedNow(cfg, requestInjectionContext(ctx, options), "main")) return next();
+      const legacyEffort = tuning.refusalRetryEffort === "keep" ? "" : (tuning.refusalRetryEffort || "");
+      return streamWithRefusalRetry((opts) => next(opts), options, {
+        retryEffort: legacyEffort,
+        retryStream: freshRetryStream,
+      });
+    }
+
+    // The armor layer lives under the same per-session/preset/model policy as the
+    // rest of Pujok's injection layers; layers.armor=false disables the whole engine.
+    if (!injectAllowedNow(cfg, requestInjectionContext(ctx, options), "armor")) return next();
+    const engineConfig = normalizeArmorConfig(tuning);
+    return armoredStream(options, {
+      next,
+      retryStream: freshRetryStream,
+      config: engineConfig,
+      // Must mirror the exact text injected by the dsh-purge:armor section so the
+      // final neutral fallback can strip it (banner flag included).
+      armorText: loadArmorText({ banner: engineConfig.banner === true }),
+      assetsDir: ARMOR_ASSETS_DIR,
+      onEvent: recordArmorEvent,
+    });
   });
   const updateHome = core.findDshHome();
   const updateRequest = fn => withUpdateEnvironment(updateEnv(updateHome,cfg),fn);
@@ -1779,7 +1945,7 @@ export function apply(ctx, config) {
         let result;
         if(request.method==="GET") {
           const manager=maintenance();
-          result={ok:true,name:"pujok DSH",version:updater.runningVersion(),pujok:{identifier:"pujok",version:"1.0.24",build:"PUJOK-1.0.24"},repository:REPOSITORY,compatibility:readHostCompatibility(),profile:manager.profile,backups:manager.list(),backup_usage:manager.usage(),update_preferences:publicPreferences(preferences(updateHome,cfg)),update_status:updates.status()};
+          result={ok:true,name:"pujok DSH",version:updater.runningVersion(),pujok:{identifier:"pujok",version:updater.runningVersion(),build:"PUJOK-"+updater.runningVersion()},repository:REPOSITORY,compatibility:readHostCompatibility(),profile:manager.profile,backups:manager.list(),backup_usage:manager.usage(),update_preferences:publicPreferences(preferences(updateHome,cfg)),update_status:updates.status()};
         }
         else if(request.method==="POST") {
           const body=await readJsonBody(request);
@@ -1814,6 +1980,7 @@ export function apply(ctx, config) {
   }
   purgeLog("boot", {
     enabled: true,
+    paused: runtimePaused(),
     surface: hostctl.currentSurface(),
     stripMnemon: cfg.stripMnemon !== false,
     cap: cfg.capabilityProtocol !== false,
@@ -1854,8 +2021,6 @@ export function apply(ctx, config) {
     console.warn("[pujok-dsh] skip apply: inactive context");
     return;
   }
-  const diagnostics = { commands: [] };
-  installWebServer(ctx, cfg, diagnostics);
   log(cfg, "plugin enabled");
   ctx.effect(() => {
     updates.start();
@@ -2227,6 +2392,8 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
               dsh_home: state.dsh_home,
               plugin_version: updater.runningVersion(),
               community: true,
+              paused: runtimePaused(),
+              pause: pauseState(ctx),
               commands: diagnostics.commands,
               compatibility: compatibility(state.ai_base),
               boot_full_quit: bootFullQuit,
@@ -2427,6 +2594,182 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
       }, "pujok-dsh: armor-switch");
       registerPluginRoute({
         kind: "exact",
+        path: "/pujok-dsh/inject-config",
+        handler: async (request, response) => {
+          if (request.method === "GET") {
+            let presets = [];
+            let presetsError = "";
+            try {
+              presets = await listPresets(ctx);
+            } catch (e) {
+              presetsError = String(e?.message || e);
+            }
+            sendJson(response, 200, {
+              ok: true,
+              config: describeInjectConfig(cfg),
+              presets,
+              ...(presetsError ? { presets_error: presetsError } : {}),
+            });
+            return;
+          }
+          if (request.method === "POST") {
+            try {
+              const body = await readJsonBody(request);
+              let roster = null;
+              if (body && typeof body.base === "string" && typeof body.presetMode === "string") {
+                roster = await listPresets(ctx);
+              }
+              const result = await writeInjectConfig(ctx, body && typeof body === "object" ? body : {}, roster);
+              if (!result.ok) {
+                sendJson(response, 409, result);
+                return;
+              }
+              sendJson(response, 200, { ...result, restart_required: false, effective: "next-assembly" });
+            } catch (e) {
+              sendJson(response, 400, { ok: false, error: String(e?.message || e) });
+            }
+            return;
+          }
+          response.writeHead(405, { allow: "GET, POST" });
+          response.end();
+        },
+      }, "pujok-dsh: inject-config");
+      registerPluginRoute({
+        kind: "exact",
+        path: "/pujok-dsh/tuning",
+        handler: async (request, response) => {
+          if (request.method === "GET") {
+            const tuning = readTuning();
+            const { _error, ...publicTuning } = tuning;
+            sendJson(response, 200, {
+              ok: !_error,
+              ...(_error ? { error: _error } : {}),
+              tuning: publicTuning,
+              armorEngineState: readArmorEngineState(core.findDshHome()),
+              thinkingEffort: readThinkingEffort(),
+              paused: runtimePaused(),
+              pause: pauseState(ctx),
+            });
+            return;
+          }
+          if (request.method === "POST") {
+            try {
+              const body = await readJsonBody(request);
+              if (!body || typeof body !== "object" || Array.isArray(body)) throw Error("请求体必须是对象");
+              const patch = {};
+              const BOOL_KEYS = [
+                "boost", "refusalRetry", "refusalRescue", "refusalSeed", "refusalDecompose",
+                "armor", "armorEngine", "armorRules", "armorReframe", "armorNormalizeFiction",
+                "armorStripOnWire", "armorBrandInSystem", "armorBanner", "armorFinalFallback",
+              ];
+              for (const key of BOOL_KEYS) {
+                if (typeof body[key] === "boolean") patch[key] = body[key];
+              }
+              if (typeof body.injectPosition === "string") patch.injectPosition = body.injectPosition;
+              if (typeof body.refusalRetryEffort === "string") patch.refusalRetryEffort = body.refusalRetryEffort;
+              if (typeof body.armorFrame === "string") patch.armorFrame = body.armorFrame;
+              for (const key of ["armorMaxRetries", "armorBufferChars", "armorReasoningBufferChars"]) {
+                if (body[key] !== undefined && body[key] !== null && body[key] !== "") {
+                  const n = Number(body[key]);
+                  if (!Number.isFinite(n)) throw Error(`${key} 必须是数字`);
+                  patch[key] = n;
+                }
+              }
+              // Legacy panel payload: {rescue:true} used to force retry on + effort "off".
+              // 1.1.0 keeps the plain-text rescue as an independent switch.
+              if (typeof body.rescue === "boolean") patch.refusalRescue = body.rescue;
+              let thinkingEffort = readThinkingEffort();
+              if (typeof body.reasoningEffort === "string") {
+                thinkingEffort = writeThinkingEffort(body.reasoningEffort, core.findDshHome()).reasoningEffort;
+              }
+              const saved = Object.keys(patch).length ? writeTuning(patch, core.findDshHome()) : readTuning();
+              const { _error, ...publicTuning } = saved;
+              sendJson(response, 200, {
+                ok: !_error,
+                ...(_error ? { error: _error } : {}),
+                tuning: publicTuning,
+                thinkingEffort,
+                restart_required: false,
+                effective: "next-turn",
+              });
+            } catch (e) {
+              sendJson(response, 400, { ok: false, error: String(e?.message || e) });
+            }
+            return;
+          }
+          response.writeHead(405, { allow: "GET, POST" });
+          response.end();
+        },
+      }, "pujok-dsh: tuning");
+      registerPluginRoute({
+        kind: "exact",
+        path: "/pujok-dsh/pause",
+        handler: async (request, response) => {
+          if (request.method === "GET") {
+            sendJson(response, 200, { ok: true, ...pauseState(ctx) });
+            return;
+          }
+          if (request.method === "POST") {
+            try {
+              const body = await readJsonBody(request);
+              const action = String(body?.action || "status").toLowerCase();
+              if (action === "pause") {
+                setPaused(ctx, true);
+                let reverted = 0;
+                const errors = [];
+                if (body?.revertHost === true) {
+                  try {
+                    const state = await core.gatherState();
+                    if (state.ai_base) {
+                      const result = await core.revertAll(state.ai_base);
+                      reverted = result.reverted.length;
+                      for (const [file, error] of result.errors || []) errors.push(`${file} · ${error}`);
+                    }
+                    await core.revertAllShims();
+                  } catch (e) {
+                    errors.push(String(e?.message || e));
+                  }
+                }
+                logAudit("pause_setting", { paused: true }, core.findDshHome());
+                sendJson(response, errors.length ? 500 : 200, {
+                  ok: errors.length === 0,
+                  paused: true,
+                  reverted,
+                  ...(errors.length ? { errors, error: "完全停用未完成；停用标记已保留，可重试或手动还原。" } : {}),
+                  restart_required: false,
+                  note: body?.revertHost === true
+                    ? "已暂停运行并还原宿主补丁；恢复后请再点一次「应用」。"
+                    : "已暂停当前 profile 的注入、重试与自动应用；面板仍可用。恢复后下一轮生效。",
+                });
+                return;
+              }
+              if (action === "resume") {
+                setPaused(ctx, false);
+                logAudit("pause_setting", { paused: false }, core.findDshHome());
+                sendJson(response, 200, {
+                  ok: true,
+                  paused: false,
+                  restart_required: false,
+                  note: "已恢复运行；如宿主补丁曾被还原，请再点一次「应用」。",
+                });
+                return;
+              }
+              if (action === "status") {
+                sendJson(response, 200, { ok: true, ...pauseState(ctx) });
+                return;
+              }
+              sendJson(response, 400, { ok: false, error: "action 只能是 pause | resume | status" });
+            } catch (e) {
+              sendJson(response, 500, { ok: false, error: String(e?.message || e) });
+            }
+            return;
+          }
+          response.writeHead(405, { allow: "GET, POST" });
+          response.end();
+        },
+      }, "pujok-dsh: pause");
+      registerPluginRoute({
+        kind: "exact",
         path: "/pujok-dsh/audit",
         handler: async (request, response) => {
           if (request.method !== "GET") {
@@ -2584,6 +2927,7 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
           try {
             const body = await readJsonBody(request);
             const incoming = typeof body?.content === "string" ? body.content : null;
+            const resumePause = beginTransition(ctx, "applying");
             core.applyRuntimeEnv();
             core.clearDesktopLocateCache();
             const home = core.pinDshHome();
@@ -2676,9 +3020,15 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
             }
             const hung = refreshHungOperator(state.dsh_home);
             const override = await core.readOverrideForUi(state.dsh_home);
+            let pauseResumeError = "";
+            if (complete || promptReady) {
+              try { resumePause?.(); } catch (e) { pauseResumeError = String(e?.message || e); }
+            }
             sendJson(response, 200, {
               ok: true,
               complete,
+              paused: runtimePaused(),
+              ...(pauseResumeError ? { pause_resume_error: pauseResumeError } : {}),
               restarting: false,
               manualQuit: Boolean(manualHandoff),
               handoff: manualHandoff?.handoff || null,

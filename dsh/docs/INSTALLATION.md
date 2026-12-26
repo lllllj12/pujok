@@ -1,6 +1,6 @@
 # 安装、升级与故障排查
 
-当前版本 **1.6.93**。面向用户与协助安装的 Agent。支持的安装器环境：Linux CLI/Web；macOS Desktop；Windows 11 的 PowerShell 5.1/7。完整 Windows 宿主补丁及界面验收与安装器测试分开，不能因安装通过就宣称全部功能正常。
+当前版本 **1.1.0**（Pujok 1.1.0，基于 dsh-purge Community 1.6.93；并入无限N代装甲引擎，见 docs/releases/1.1.0.md）
 
 ## 安装前
 

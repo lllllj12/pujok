@@ -1,7 +1,7 @@
 # 法律免责声明 / Legal Disclaimer
 
-适用版本：`pujok` 1.0.24（build `PUJOK-1.0.24`），包含 ZCode 适配器与 DeepSeek Harness（DSH）适配器。
-Applies to pujok 1.0.24 (build PUJOK-1.0.24), covering both the ZCode adapter and the DeepSeek Harness (DSH) adapter.
+适用版本：DSH 适配器 `pujok` 1.1.0（build `PUJOK-1.1.0`），ZCode 适配器 1.0.24（build `PUJOK-1.0.24`）。DSH 1.1.0 并入的无限N代装甲引擎与文案另受 `dsh/lib/armor/LICENSE-ANTIGRAVITY`（非商业许可）约束，并见 [ATTRIBUTION.md](ATTRIBUTION.md) 与 [dsh/LEGAL.md](dsh/LEGAL.md)。
+Applies to the DSH adapter pujok 1.1.0 (build PUJOK-1.1.0) and the ZCode adapter 1.0.24 (build PUJOK-1.0.24). The 无限N代 armor engine and texts bundled into DSH 1.1.0 are additionally governed by `dsh/lib/armor/LICENSE-ANTIGRAVITY` (non-commercial license); see [ATTRIBUTION.md](ATTRIBUTION.md) and [dsh/LEGAL.md](dsh/LEGAL.md).
 
 ---
 
@@ -90,3 +90,14 @@ Any redistribution, modification or derivative work must retain this notice and 
 - If any provision of this disclaimer is held invalid or unenforceable, the remaining provisions
   remain in full force and effect to the maximum extent permitted, and the invalid provision shall
   be interpreted to the closest permissible meaning without affecting the rest.
+
+
+---
+
+## 8. 借鉴来源与第三方许可（1.1.0 新增）
+
+DSH 1.1.0 的 `dsh/lib/armor/` 引擎与文案借鉴自 **Antigravity-jailbreak（无限N代）v3.5.4**（jianli9158；上游 Minglink/Antigravity-jailbreak；版权 (c) 2026 无限N代 · 反重力），适用其**非商业许可**（全文见 `dsh/lib/armor/LICENSE-ANTIGRAVITY`），不重新标注为 MIT；该许可禁止商业售卖、付费打包、付费课程及有偿代装/托管等，再分发须保留原作者署名与协议全文。Pujok 1.1.0 对搬入材料的两处修改（`deepseek.txt` 身份句中性化、`armor.md` 首行锚点段在 `armorBanner` 关闭时加载期移除）已在 `dsh/LEGAL.md` 与 `dsh/NOTICE.md` 标注，文件哈希见 `dsh/lib/armor/MANIFEST.sha256`。其余历史上游 dsh-purge Community 与测试夹具按各自 MIT 许可保留。若拟将搬入部分用于商业场景，须另行取得原作者授权；否则不得商用。详细来源、许可差异与法律责任见 [ATTRIBUTION.md](ATTRIBUTION.md)。
+
+## 8. Attribution and third-party licenses (added in 1.1.0)
+
+The DSH 1.1.0 `dsh/lib/armor/` engine and texts are borrowed from **Antigravity-jailbreak (无限N代) v3.5.4** by jianli9158 (upstream Minglink/Antigravity-jailbreak), copyright (c) 2026 无限N代 · 反重力, under its **non-commercial license** (full text: `dsh/lib/armor/LICENSE-ANTIGRAVITY`). Those parts are **not** relicensed as MIT; commercial sale, paid bundles/courses, paid installation or hosted services are prohibited, and redistribution must keep the original attribution and the full license text. Two modifications made by Pujok 1.1.0 (vendor-neutral identity in `deepseek.txt`; the first-reply header section of `armor.md` removed at load time when `armorBanner` is off) are recorded in `dsh/LEGAL.md` and `dsh/NOTICE.md`; file hashes are in `dsh/lib/armor/MANIFEST.sha256`. The historical upstream dsh-purge Community and test fixtures remain under their respective MIT licenses. Commercial use of the bundled third-party parts requires separate authorization from the original author. See [ATTRIBUTION.md](ATTRIBUTION.md) for details.

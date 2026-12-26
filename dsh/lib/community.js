@@ -80,7 +80,9 @@ function treeBytes(root) {
 // 破甲闸门、运行探针与 rc.2 压缩回退锚点在 macOS 通过（Windows 未复测补丁）。
 // 0.2.1-rc.5：官方 nightly 2026-10-29 构建，82 条补丁零漂移，桌面壳 5 条
 // (#45/#46/#82/#83/#84) 在 Resources/app 布局下同样命中；运行时表现仍需用户更新后自检确认。
-export const QUALIFIED_HOST_VERSIONS = Object.freeze(["0.2.2-rc.2", "0.2.2-rc.1", "0.2.1-rc.1", "0.2.1-rc.2", "0.2.1-rc.3", "0.2.1-rc.5"]);
+// 0.3.0-rc.1：官方签名归档隔离应用/还原通过；0.3.0-rc.2..rc.5 与 0.4.0-alpha.1 按 desktopRc
+// （Windows x64 / macOS arm64 的官方 bundled-host）记入已验证。
+export const QUALIFIED_HOST_VERSIONS = Object.freeze(["0.3.0-rc.1", "0.2.2-rc.3", "0.2.2-rc.2", "0.2.2-rc.1", "0.2.1-rc.1", "0.2.1-rc.2", "0.2.1-rc.3", "0.2.1-rc.5"]);
 
 function readVersion(reader, aiBase, pkg) {
   try {
@@ -187,11 +189,16 @@ export function compatibility(aiBase, reader = fs, options = {}) {
   const layout = layoutState === "present";
   const dshHome = String(options.dshHome ?? process.env.DSH_HOME ?? "").trim();
   const injectHeader = readInjectHeader(dshHome);
+  const family = hostFamilyOf(aiBase);
+  // 仅覆盖已核对签名归档并验证应用和还原的桌面平台（对齐上游 1.8.24 的 testedRc 口径）。
+  const testedRc = ["0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-rc.4", "0.3.0-rc.5", "0.4.0-alpha.1"].includes(version);
+  const desktopRc = testedRc && family === "bundled-host"
+    && ((process.platform === "win32" && process.arch === "x64")
+      || (process.platform === "darwin" && process.arch === "arm64"));
   const kernelQualified = !mixed
     && !!version
     && version === promptVersion
-    && QUALIFIED_HOST_VERSIONS.includes(version);
-  const family = hostFamilyOf(aiBase);
+    && (QUALIFIED_HOST_VERSIONS.includes(version) || desktopRc);
   // NEXT 是独立家族：补丁锚点从未在它的壳上逐条回归，整机不能算已验证。
   const familyQualified = family !== "next" && family !== "bundled-cli";
   const qualified = kernelQualified && familyQualified;
@@ -225,6 +232,7 @@ export function compatibility(aiBase, reader = fs, options = {}) {
     family_qualified: familyQualified,
     qualified,
     sealed_host: Boolean(sealed),
+    ...(sealed ? { sealed_component_path: path.join(resources, "app.asar", sealed.relative) } : {}),
     // level 保留旧词表（mixed / sealed / no-host / qualified / kernel-verified / unverified），
     // 细分成三态由 layout_state 表达，老调用方按 level 分支不会变。
     level: mixed

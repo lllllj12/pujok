@@ -1,11 +1,14 @@
 import { removeTreeNoFollow } from "./remove-tree.js";
 import { promises as fsp } from "node:fs";
+import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { findDshHome, atomicWriteFile } from "./core.js";
 import { extractZipArchive, declaredUnpackedBytes, listZipFile } from "./zip-extract.js";
+import { extractSkillTar } from "./tar-import.js";
 
 export { findDshHome };
 
@@ -530,6 +533,16 @@ function declaredBytesOfArchive(archivePath) {
 }
 
 function extractArchive(archivePath, dest) {
+  // TAR/TGZ: decode and validate the complete manifest in memory first. Only
+  // regular files and directories are written, never links or special entries.
+  if (/\.(?:tgz|tar\.gz|tar)$/i.test(archivePath)) {
+    let raw = readFileSync(archivePath);
+    if (/\.(?:tgz|tar\.gz)$/i.test(archivePath)) {
+      raw = gunzipSync(raw, { maxOutputLength: MAX_UNPACKED_BYTES + 1024 * 1024 });
+    }
+    extractSkillTar(raw, dest, { maxBytes: MAX_UNPACKED_BYTES, maxEntries: MAX_IMPORT_FILES });
+    return;
+  }
   const entries = listArchiveEntries(archivePath);
   // 列举失败时不能跳过校验直接解包（tar/unzip 会把 ../ 和链接原样写出去）。
   if (!entries) throw new Error("无法列举压缩包条目，已拒绝解包，请改用文件夹导入");

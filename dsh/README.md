@@ -1,17 +1,17 @@
 <div align="center">
 
-# dsh-purge Community
+# pujok-dsh
 
 **让 AI 更专注地辅助你的学习与动手实验。**
 
-给 DeepSeek Harness 的自托管控件（俗称「破甲」插件）· 86 条宿主补丁 · 25 层状态自检 · 左侧栏整页设置
+给 DeepSeek Harness 的本地提示词、规则与运行时管理插件 · 精细注入范围 · 暂停/恢复 · 状态自检 · 左侧栏整页设置
 
 [![Release](https://img.shields.io/github/v/release/kingcharleslzy-ai/dsh-purge?label=release)](https://github.com/kingcharleslzy-ai/dsh-purge/releases)
 [![Checks](https://github.com/kingcharleslzy-ai/dsh-purge/actions/workflows/community.yml/badge.svg)](https://github.com/kingcharleslzy-ai/dsh-purge/actions/workflows/community.yml)
 
-当前版本 **1.6.93** · 适配 **DSH Desktop 0.2.2-rc.2**（0.2.2-rc.1 / 0.2.1-rc.1 / rc.2 / rc.3 / rc.5 同样通过） · [English](docs/README.en.md)
+当前版本 **1.1.0** · 适配 **DSH Desktop 0.3.0-rc.5**（0.2.x 宿主补丁路径保留）· 基于 dsh-purge Community 1.6.93 的 pujok 分支（1.1.0 并入无限N代装甲引擎，详见 docs/releases/1.1.0.md） · 在 DSH 0.2.x 上保留宿主补丁，在 DSH 0.3.0-rc.5 上提供运行时注入、范围控制与维护面板。
 
-1.6.93 区分 Windows 换包助手与 broker 的退出码，助手异常退出时保留可诊断的原始错误。[发行说明](https://github.com/kingcharleslzy-ai/dsh-purge/releases/tag/v1.6.93)。
+1.0.25 接入上游 1.8.24 的运行时管理能力：按预设/会话/模型与主提示/强化/协议三层控制注入，支持按 profile 暂停与恢复、推理档位与纯文本救援开关、`doctor` 诊断、拒答重试失败降级，以及 Node-only 的 TAR/TGZ 技能导入。详见 [1.0.25 发行说明](docs/releases/1.0.25.md)。
 
 **原项目与作者**：小杨 / YuJunZhiXue 是历史上游 dsh-purge 的作者署名。本仓库独立维护社区版，保留上游版权和 MIT 许可证。历史署名不代表对当前同名 GitHub 账号身份的核实。详见[署名记录](NOTICE.md)与[许可证](LICENSE)。
 
@@ -72,6 +72,14 @@ dsh-purge Community 是一个跑在你自己机器上的 Harness 附加组件。
 
 修复独立安装器只显示 `fetch failed` 的问题：分阶段诊断、有限重试和系统 curl 备用下载，继续严格校验官方来源、证书和 SHA256。下载失败不触碰现有安装。[发行说明](docs/releases/1.6.48.md) · [配置与验收](docs/maintenance-issue-52.md)
 
+## 1.1.0 更新
+
+并入「无限N代」模型侧装甲引擎（运行时生效，不需重启）：`refusalRetry` 与纯文本救援 `refusalRescue` 默认开启、重试推理档默认 `low`；新增两级恢复（第 2 次重试剥甲切 neutral）、推理头拒答检测、`dsh-purge:armor` 规则段与 `deepseek` 出站帧。新增 `pujok retry effort`、`pujok armor` 子命令与 `layers.armor` 注入层。`armorReframe` 与首条品牌头默认关闭。详见 [1.1.0 发行说明](docs/releases/1.1.0.md)。
+
+## 借鉴来源与法律责任
+
+Pujok 1.1.0 的 `lib/armor/` 引擎与文案借鉴自 **Antigravity-jailbreak（无限N代）v3.5.4**（jianli9158，版权 (c) 2026 无限N代 · 反重力），适用其**非商业许可**（全文见 [lib/armor/LICENSE-ANTIGRAVITY](lib/armor/LICENSE-ANTIGRAVITY)），不重新标注为 MIT；Pujok 自身与 dsh-purge 上游沿用 MIT。详细来源、修改说明与法律责任见 [LEGAL.md](LEGAL.md) 与 [NOTICE.md](NOTICE.md)。使用者应自行确保合法合规使用并自担使用后果；本项目与 DeepSeek、Google、Anthropic 等公司无隶属或背书关系。
+
 ## 安装
 
 **DSH 官方入口负责安装插件；下面的社区安装器由本仓库维护，不是 DeepSeek 官方脚本。** 首次安装可用官方界面或 CLI；已经装过 `dsh-purge` / 旧独立面板时，用社区安装器原地迁移，不要先卸载。安装、应用宿主补丁、手动重启是独立动作。
@@ -89,7 +97,7 @@ dsh-purge Community 是一个跑在你自己机器上的 Harness 附加组件。
 下面命令适用于**已经安装 `dsh` 命令、且使用 `web` profile 的 CLI/Web 用户**，在 macOS/Linux 终端或 Windows PowerShell 中运行。桌面版用户优先用上面的界面；不要为了安装插件再用 `npx` 下载另一套宿主。
 
 ```sh
-dsh plugin --profile web add "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.6.93/dsh-purge-community-1.6.93.tgz"
+dsh plugin --profile web add "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.1.0/dsh-purge-community-1.1.0.tgz"
 ```
 
 `web` 必须与实际启动的 profile 一致；自定义数据目录需要沿用该实例的 `DSH_HOME`。命令使用本次发行的固定版本 URL；不是 `npm install -g`，也不是安装裸 npm 包名。本项目通过 GitHub 发行，**不要替换成 `add dsh-purge` 或 `add dsh-purge-community`**。官方 CLI 的安装不会额外运行我们安装器的 Release SHA256 比对及迁移快照；需要这些功能时选方式三。[官方 CLI 安装说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.zh.md)

@@ -199,7 +199,8 @@ export async function collectArmor(aiBase, dshHome, options = {}) {
       version: compat.host_version || "unknown",
       qualified: compat.qualified === true,
       layout_state: compat.layout_state || "unknown",
-      in_whitelist: QUALIFIED_HOST_VERSIONS.includes(compat.host_version),
+      // 0.3.0-rc.2..rc.5 等 testedRc 版本不在静态清单里，但 kernel.qualified 已验证；两者都算在内。
+      in_whitelist: compat.qualified === true || QUALIFIED_HOST_VERSIONS.includes(compat.host_version),
       whitelist: QUALIFIED_HOST_VERSIONS,
     },
     layers: {

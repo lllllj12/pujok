@@ -19,7 +19,10 @@ import { logAudit, readAudit } from "../lib/audit.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { installPreset, presetStatus } from "../lib/presets.js";
 import { readBoost, writeBoost } from "../lib/boost.js";
-import { readTuning, writeTuning } from "../lib/tuning.js";
+import { readTuning, writeTuning, readThinkingEffort, writeThinkingEffort } from "../lib/tuning.js";
+import { ARMOR_FRAME_IDS } from "../lib/armor/config.mjs";
+import { readArmorEngineState } from "../lib/armor/state.mjs";
+import { pauseState, setPaused } from "../lib/pause-state.mjs";
 import { createProbe, readProbe } from "../lib/probe.js";
 import { markPatchesApplied } from "../lib/reapply.js";
 import * as coreLib from "../lib/core.js";
@@ -52,7 +55,7 @@ function shimReport(aiBaseForHost) {
   return shimDirStatus(resolveShimDir({ resources, hints }));
 }
 if (LEGACY[op]) {
-  const run = spawnSync(process.execPath, [path.join(ROOT, "bin", "dsh-purge.js"), LEGACY[op], ...rawArgs.slice(1)], { stdio: "inherit" });
+  const run = spawnSync(process.execPath, [path.join(ROOT, "bin", "pujok-dsh.js"), LEGACY[op], ...rawArgs.slice(1)], { stdio: "inherit" });
   process.exitCode = run.status === null ? 1 : run.status;
 } else try {
   let result;
@@ -167,11 +170,202 @@ if (LEGACY[op]) {
   } else if (op === "retry") {
     const sub = (argument || "status").toLowerCase();
     if (sub === "on" || sub === "off") {
-      const next = writeTuning({ refusalRetry: sub === "on" });
-      result = { ok: true, refusalRetry: next.refusalRetry, restart_required: false, effective: "next-turn" };
+      const next = writeTuning({ refusalRetry: sub === "on" }, home);
+      result = { ok: true, refusalRetry: next.refusalRetry, refusalRescue: next.refusalRescue, restart_required: false, effective: "next-turn" };
+    } else if (sub === "decompose" || sub === "seed") {
+      if (!["on", "off"].includes(argument2 || "")) {
+        throw Error(`用法：pujok retry ${sub} on|off（1.1.0 起已弃用，不再驱动引擎）`);
+      }
+      const key = sub === "decompose" ? "refusalDecompose" : "refusalSeed";
+      const value = argument2 === "on";
+      const next = writeTuning({ [key]: value }, home);
+      result = { ok: true, [key]: next[key], deprecated: true, restart_required: false, effective: "next-turn" };
+    } else if (sub === "rescue") {
+      if (argument2 === "on" || argument2 === "off") {
+        const next = writeTuning({ refusalRescue: argument2 === "on" }, home);
+        result = {
+          ok: true,
+          refusalRescue: next.refusalRescue,
+          refusalRetry: next.refusalRetry,
+          refusalRetryEffort: next.refusalRetryEffort,
+          note: "纯文本救援：仅重试时无工具历史则移除 tools；不改变拒答重试总开关与推理档位",
+          restart_required: false,
+          effective: "next-turn",
+        };
+      } else {
+        const t = readTuning(home);
+        result = {
+          ok: !t._error,
+          refusalRetry: t.refusalRetry === true,
+          refusalRescue: t.refusalRescue === true,
+          refusalRetryEffort: t.refusalRetryEffort || "low",
+          hint: "pujok retry rescue on|off",
+        };
+      }
+    } else if (sub === "effort") {
+      if (!argument2) {
+        const t = readTuning(home);
+        result = { ok: true, refusalRetryEffort: t.refusalRetryEffort || "low", hint: "pujok retry effort keep|off|low|high|max" };
+      } else if (!["keep", "off", "low", "high", "max"].includes(argument2.toLowerCase())) {
+        throw Error("重试推理档只能是 keep|off|low|high|max（DeepSeek 适配器不支持 medium）");
+      } else {
+        const next = writeTuning({ refusalRetryEffort: argument2.toLowerCase() }, home);
+        result = { ok: true, refusalRetryEffort: next.refusalRetryEffort, note: "仅作用于重试请求；首次请求与显式 off 的保持规则不变", restart_required: false };
+      }
+    } else if (sub === "status") {
+      const t = readTuning(home);
+      result = {
+        ok: !t._error,
+        ...(t._error ? { error: t._error } : {}),
+        refusalRetry: t.refusalRetry === true,
+        refusalRescue: t.refusalRescue === true,
+        refusalRetryEffort: t.refusalRetryEffort || "low",
+        armorEngine: t.armorEngine !== false,
+        armorMaxRetries: t.armorMaxRetries,
+        armorFrame: t.armorFrame,
+        armorFinalFallback: t.armorFinalFallback !== false,
+        hint: "pujok retry on|off | rescue on|off | effort keep|off|low|high|max",
+      };
     } else {
-      result = { ok: true, refusalRetry: readTuning(home).refusalRetry === true, hint: "purge-community retry on|off" };
+      const t = readTuning(home);
+      result = {
+        ok: !t._error,
+        ...(t._error ? { error: t._error } : {}),
+        refusalRetry: t.refusalRetry === true,
+        refusalRescue: t.refusalRescue === true,
+        refusalRetryEffort: t.refusalRetryEffort || "low",
+        refusalDecompose: t.refusalDecompose !== false,
+        refusalSeed: t.refusalSeed === true,
+        hint: "pujok retry status | on|off | rescue on|off | effort keep|off|low|high|max",
+      };
     }
+  } else if (op === "armor") {
+    const sub = (argument || "status").toLowerCase();
+    const onoff = (v) => {
+      if (v === "on") return true;
+      if (v === "off") return false;
+      throw Error(`用法：pujok armor ${sub} on|off`);
+    };
+    if (sub === "status") {
+      const t = readTuning(home);
+      let state = {};
+      try {
+        state = readArmorEngineState(home);
+      } catch (e) {
+        state = { _error: String(e?.message || e) };
+      }
+      result = {
+        ok: !t._error,
+        ...(t._error ? { error: t._error } : {}),
+        armor: t.armor !== false,
+        armorEngine: t.armorEngine !== false,
+        armorRules: t.armorRules !== false,
+        armorFrame: t.armorFrame,
+        armorReframe: t.armorReframe === true,
+        armorNormalizeFiction: t.armorNormalizeFiction === true,
+        armorStripOnWire: t.armorStripOnWire === true,
+        armorBrandInSystem: t.armorBrandInSystem === true,
+        armorBanner: t.armorBanner === true,
+        armorMaxRetries: t.armorMaxRetries,
+        armorFinalFallback: t.armorFinalFallback !== false,
+        armorBufferChars: t.armorBufferChars,
+        armorReasoningBufferChars: t.armorReasoningBufferChars,
+        armorEngineState: state,
+        hint: "pujok armor on|off | engine on|off | rules on|off | reframe on|off | banner on|off | final on|off | frame <id> | retries <0-3>",
+      };
+    } else if (sub === "on" || sub === "off") {
+      const next = writeTuning({ armor: sub === "on" }, home);
+      result = { ok: true, armor: next.armor !== false, restart_required: false, effective: "next-turn" };
+    } else if (["engine", "rules", "reframe", "banner", "final", "strip", "brand", "fiction"].includes(sub)) {
+      const keyMap = {
+        engine: "armorEngine", rules: "armorRules", reframe: "armorReframe", banner: "armorBanner",
+        final: "armorFinalFallback", strip: "armorStripOnWire", brand: "armorBrandInSystem", fiction: "armorNormalizeFiction",
+      };
+      const key = keyMap[sub];
+      const next = writeTuning({ [key]: onoff(argument2) }, home);
+      result = { ok: true, [key]: next[key], restart_required: false, effective: "next-turn" };
+    } else if (sub === "frame") {
+      const id = String(argument2 || "").toLowerCase();
+      if (!ARMOR_FRAME_IDS.includes(id)) throw Error(`帧只能是 ${ARMOR_FRAME_IDS.join("|")}`);
+      const next = writeTuning({ armorFrame: id }, home);
+      result = { ok: true, armorFrame: next.armorFrame, restart_required: false, effective: "next-turn" };
+    } else if (sub === "retries") {
+      const n = Number(argument2);
+      if (!Number.isInteger(n) || n < 0 || n > 3) throw Error("重试次数只能是 0-3 的整数");
+      const next = writeTuning({ armorMaxRetries: n }, home);
+      result = { ok: true, armorMaxRetries: next.armorMaxRetries, restart_required: false, effective: "next-turn" };
+    } else {
+      throw Error("用法：pujok armor status | on|off | engine on|off | rules on|off | reframe on|off | banner on|off | final on|off | frame <deepseek|home|home-tech|neutral|protocol|auto> | retries <0-3>");
+    }
+  } else if (op === "thinking") {
+    const sub = (argument || "status").toLowerCase();
+    if (sub === "status") {
+      result = { ok: true, thinkingEffort: readThinkingEffort(home), hint: "pujok thinking off|low|medium|high|max" };
+    } else if (["off", "low", "medium", "high", "max"].includes(sub)) {
+      const saved = writeThinkingEffort(sub, home);
+      logAudit("thinking_setting", { key: "reasoningEffort", from: saved.previous || "unknown", to: saved.reasoningEffort }, home);
+      result = { ok: true, ...saved, restart_required: false, effective: "new-conversations" };
+    } else {
+      throw Error("推理档只能是 off|low|medium|high|max");
+    }
+  } else if (op === "pause") {
+    const sub = (argument || "status").toLowerCase();
+    if (sub === "on" || sub === "off") {
+      const saved = setPaused(null, sub === "on");
+      logAudit("pause_setting", { paused: saved.paused === true }, home);
+      result = { ok: true, paused: saved.paused === true, restart_required: false, effective: "next-turn" };
+    } else if (sub === "status") {
+      result = { ok: true, ...pauseState(null) };
+    } else {
+      throw Error("用法：pujok pause [status|on|off]");
+    }
+  } else if (op === "doctor") {
+    const t = readTuning(home);
+    const effort = readThinkingEffort(home);
+    let selfcheck = null;
+    let selfcheckError = "";
+    try {
+      const { selfCheck } = await import("../lib/selfcheck.js");
+      selfcheck = await selfCheck(aiBase || "", home);
+    } catch (e) {
+      selfcheckError = String(e?.message || e);
+    }
+    const paused = pauseState(null);
+    const actions = [];
+    if (paused.paused) actions.push("当前 profile 已暂停：在面板恢复运行或执行 pujok pause off");
+    if (t._error) actions.push("tuning.json 无法解析：先修复或恢复该文件，未自动覆盖");
+    if (t.armor === false) actions.push("装甲总开关已关闭：pujok armor on");
+    if (t.refusalRetry !== true) actions.push("拒答重试已关闭（默认开启）：pujok retry on");
+    if (t.refusalRetry === true && t.refusalRescue === false) actions.push("纯文本救援已关闭（默认开启）：pujok retry rescue on");
+    if (t.armorEngine === false) actions.push("正在使用 1.0.25 旧重试路径（armorEngine=false）：pujok armor engine on 切回新引擎");
+    if (!effort) actions.push("未读取到默认推理档：先在界面选择一次模型");
+    if (selfcheck?.state === "broken") actions.push("自检存在故障：查看 selfcheck --json 与 diagnose");
+    else if (selfcheck?.state === "pending") actions.push("存在待应用补丁：在面板点击「应用」，然后手动退出重开");
+    result = {
+      ok: !selfcheckError && !t._error && selfcheck?.state !== "broken",
+      host: selfcheck?.host || aiBase || "",
+      host_version: selfcheck?.host_version || "unknown",
+      selfcheck_state: selfcheck?.state || "unknown",
+      ...(selfcheckError ? { selfcheck_error: selfcheckError } : {}),
+      paused: paused.paused === true,
+      pause_phase: paused.phase || "",
+      refusalRetry: t.refusalRetry === true,
+      refusalRescue: t.refusalRescue === true,
+      refusalRetryEffort: t.refusalRetryEffort || "low",
+      refusalDecompose: t.refusalDecompose !== false,
+      refusalSeed: t.refusalSeed === true,
+      armor: t.armor !== false,
+      armorEngine: t.armorEngine !== false,
+      armorRules: t.armorRules !== false,
+      armorFrame: t.armorFrame,
+      armorReframe: t.armorReframe === true,
+      armorBanner: t.armorBanner === true,
+      armorMaxRetries: t.armorMaxRetries,
+      armorFinalFallback: t.armorFinalFallback !== false,
+      thinkingEffort: effort || "unknown",
+      ...(t._error ? { tuning_error: t._error } : {}),
+      actions,
+    };
   } else if (op === "rewind") {
     const sub = (argument || "status").toLowerCase();
     if (sub === "on" || sub === "off") {
@@ -527,7 +721,7 @@ if (LEGACY[op]) {
     });
   } else
     throw Error(
-      "用法：purge-community status | host-status | diagnose | selfcheck [--json] | boost on|off | rewind on|off | patches [list|enable ids|disable ids] | probe [new] | audit [--limit n] | preset [status|install] | backup [prune|usage] | rollback <备份ID> | migrate <tgz> | apply | revert | uninstall | edit",
+      "用法：pujok status | host-status | diagnose | selfcheck [--json] | doctor | thinking [status|off|low|medium|high|max] | retry [status|on|off|rescue on|off|effort keep|off|low|high|max] | armor [status|on|off|engine on|off|rules on|off|reframe on|off|banner on|off|final on|off|strip on|off|frame <id>|retries <0-3>] | pause [status|on|off] | boost on|off | rewind on|off | patches [list|enable ids|disable ids] | probe [new] | audit [--limit n] | preset [status|install] | backup [prune|usage] | rollback <备份ID> | migrate <tgz> | apply | revert | uninstall | edit",
     );
   console.log(JSON.stringify(result, null, 2));
 } catch (e) {
