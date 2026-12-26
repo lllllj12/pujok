@@ -2688,6 +2688,7 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
                 ok: !_error,
                 ...(_error ? { error: _error } : {}),
                 tuning: publicTuning,
+                armorEngineState: readArmorEngineState(core.findDshHome()),
                 thinkingEffort,
                 restart_required: false,
                 effective: "next-turn",

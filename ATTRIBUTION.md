@@ -1,6 +1,6 @@
 # 借鉴来源与第三方许可 / Attribution & Third-Party Licenses
 
-适用版本：pujok **1.1.0**（DSH 适配器 build `PUJOK-1.1.0`）。详细法律声明见根目录 [DISCLAIMER.md](DISCLAIMER.md) 与 [dsh/LEGAL.md](dsh/LEGAL.md)。
+适用版本：pujok **1.1.1**（DSH 适配器 build `PUJOK-1.1.1`）。详细法律声明见根目录 [DISCLAIMER.md](DISCLAIMER.md) 与 [dsh/LEGAL.md](dsh/LEGAL.md)。
 
 ## 借鉴来源
 

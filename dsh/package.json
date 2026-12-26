@@ -1,7 +1,7 @@
 {
   "name": "pujok-dsh",
-  "version": "1.1.0",
-  "description": "Pujok DSH adapter (build PUJOK-1.1.0): status self-check, prompt/rule management, granular injection scope, runtime controls and local backup/rollback for DeepSeek Harness.",
+  "version": "1.1.1",
+  "description": "Pujok DSH adapter (build PUJOK-1.1.1): status self-check, prompt/rule management, granular injection scope, runtime armor engine, local backup/rollback and loopback panel for DeepSeek Harness.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -92,7 +92,7 @@
     },
     "install": {
       "preferred": "tarball",
-      "tarball": "https://github.com/lllllj12/pujok/releases/download/v1.1.0/pujok-dsh-1.1.0.tgz",
+      "tarball": "https://github.com/lllllj12/pujok/releases/download/v1.1.1/pujok-dsh-1.1.1.tgz",
       "git": "https://github.com/lllllj12/pujok.git"
     },
     "compatibility": {
@@ -119,7 +119,7 @@
         "0.4.0-alpha.1": "compatible"
       }
     },
-    "version": "1.1.0"
+    "version": "1.1.1"
   },
   "publishConfig": {
     "access": "public"
@@ -171,7 +171,7 @@
   "pujok": {
     "identifier": "pujok",
     "plugin_id": "pujok@pujok-local",
-    "version": "1.1.0",
-    "build": "PUJOK-1.1.0"
+    "version": "1.1.1",
+    "build": "PUJOK-1.1.1"
   }
 }

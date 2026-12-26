@@ -1,7 +1,7 @@
 # 法律免责声明 / Legal Disclaimer
 
-适用版本：DSH 适配器 `pujok` 1.1.0（build `PUJOK-1.1.0`），ZCode 适配器 1.0.24（build `PUJOK-1.0.24`）。DSH 1.1.0 并入的无限N代装甲引擎与文案另受 `dsh/lib/armor/LICENSE-ANTIGRAVITY`（非商业许可）约束，并见 [ATTRIBUTION.md](ATTRIBUTION.md) 与 [dsh/LEGAL.md](dsh/LEGAL.md)。
-Applies to the DSH adapter pujok 1.1.0 (build PUJOK-1.1.0) and the ZCode adapter 1.0.24 (build PUJOK-1.0.24). The 无限N代 armor engine and texts bundled into DSH 1.1.0 are additionally governed by `dsh/lib/armor/LICENSE-ANTIGRAVITY` (non-commercial license); see [ATTRIBUTION.md](ATTRIBUTION.md) and [dsh/LEGAL.md](dsh/LEGAL.md).
+适用版本：DSH 适配器 `pujok` 1.1.1（build `PUJOK-1.1.1`），ZCode 适配器 1.0.24（build `PUJOK-1.0.24`）。DSH 1.1.0 并入的无限N代装甲引擎与文案另受 `dsh/lib/armor/LICENSE-ANTIGRAVITY`（非商业许可）约束，并见 [ATTRIBUTION.md](ATTRIBUTION.md) 与 [dsh/LEGAL.md](dsh/LEGAL.md)。
+Applies to the DSH adapter pujok 1.1.1 (build PUJOK-1.1.1) and the ZCode adapter 1.0.24 (build PUJOK-1.0.24). The 无限N代 armor engine and texts bundled into DSH 1.1.0 are additionally governed by `dsh/lib/armor/LICENSE-ANTIGRAVITY` (non-commercial license); see [ATTRIBUTION.md](ATTRIBUTION.md) and [dsh/LEGAL.md](dsh/LEGAL.md).
 
 ---
 

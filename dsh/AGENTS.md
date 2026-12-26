@@ -1,7 +1,7 @@
 # AGENTS.md — 给 AI agent 的 Purge 使用说明书
 
 > 这份文件是写给**在 DSH 里干活的 agent** 的，不是营销文档。
-> 当前版本：**1.1.0**（基于 dsh-purge Community 1.6.93）· 适配 DSH Desktop **0.2.2-rc.2**（0.2.1-rc.1 / rc.2 / rc.3 / rc.5 同样通过）
+> 当前版本：**1.1.1**（基于 dsh-purge Community 1.6.93）· 适配 DSH Desktop **0.2.2-rc.2**（0.2.1-rc.1 / rc.2 / rc.3 / rc.5 同样通过）
 > 版本号由 `npm run check:docs` 与 `package.json` 校验，发版必须同步。
 
 ---
@@ -133,7 +133,7 @@ purge-community probe new
 
 | 组件 | 值 |
 | --- | --- |
-| 插件 | `dsh-purge-community` 1.1.0 |
+| 插件 | `dsh-purge-community` 1.1.1 |
 | 已验证宿主 | DSH Desktop 0.2.2-rc.2 / 0.2.2-rc.1 / 0.2.1-rc.1 / 0.2.1-rc.2 / 0.2.1-rc.3 / 0.2.1-rc.5 |
 | 0.2.2-rc.2 | 补丁 74 applied / 零漂移，自检与破甲/回退回归在 macOS 通过；Windows 仅验证预设卡片与启动诊断，未复测补丁。 |
 | 其它宿主 | 允许应用，但 `selfcheck` 会标"未验证"；先看 `diagnose` |
@@ -288,7 +288,7 @@ status/selfcheck/diagnose 使用 `diagnosticHost` 统一检查当前安装的物
 - #71 完全未安装家族才是 na；已安装缺失、YAML 损坏或读取未知须继续排查。CLI 权限 unknown 应到对应运行实例面板核实，不能自动改权限。
 - 恢复步骤与收集字段见 [维护说明](docs/maintenance-issue-40.md)。不上传提示词、密钥、完整配置。
 
-## 26. 装甲引擎：拒答重试、纯文本救援与两级恢复（1.1.0 起）
+## 26. 装甲引擎：拒答重试、纯文本救援与两级恢复（1.1.0 起，1.1.1 补面板）
 
 开关与默认值（存在 tuning.json，schemaVersion 2）：`refusalRetry` 默认 **true**、`refusalRescue` 默认 **true**、`refusalRetryEffort` 默认 **low**（只接受 keep/off/low/high/max；DeepSeek 不支持 medium）、`armorMaxRetries` 默认 2、`armorFinalFallback` 默认 true、`armorRules` 默认 true、`armorFrame` 默认 deepseek；`armorReframe` 与 `armorBanner` 默认 **false**。
 

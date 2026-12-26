@@ -1,6 +1,6 @@
 # 维护、迁移与恢复
 
-当前版本 **1.1.0**（Pujok 1.1.0，基于 dsh-purge Community 1.6.93；并入无限N代装甲引擎，见 docs/releases/1.1.0.md）
+当前版本 **1.1.1**（Pujok 1.1.0，基于 dsh-purge Community 1.6.93；并入无限N代装甲引擎，见 docs/releases/1.1.1.md）
 
 > 轻量化发行说明：本安装包只保留运行时脚本（install、bootstrap、redteam-setup、embed-default-prompt、exec-proof、smoke）。历史维护文档里出现的 `scripts/check-*.mjs`、`scripts/verify-*.mjs`、`scripts/*-runtime.mjs` 以及 `npm test`、`npm run check:docs`、`npm run check:client`、`npm run test:electron` 均为源码仓库的开发校验命令，未随本包分发。
 

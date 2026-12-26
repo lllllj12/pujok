@@ -4,7 +4,7 @@
 window.__ModuleLoader__.load({id:"pujok-dsh",factory:(require)=>{
 var module={exports:{}};var exports=module.exports;
 // @pujok-ui-version-line —— 由 scripts/stamp-client-version.mjs 按同包 package.json 盖；0.0.0 = 未盖章。
-var PUJOK_UI_VERSION = "1.1.0";
+var PUJOK_UI_VERSION = "1.1.1";
 function pujokUiStamped() { return typeof PUJOK_UI_VERSION === "string" && PUJOK_UI_VERSION !== "" && PUJOK_UI_VERSION !== "0.0.0"; }
 function pujokUiVersion(status) {
   if (pujokUiStamped()) return PUJOK_UI_VERSION;
@@ -13555,7 +13555,7 @@ function RuntimeControls() {
     const layers = cfg?.layers || {};
     return post("/pujok-dsh/inject-config", {
       enabled: cfg?.enabled !== false,
-      layers: { main: layers.main !== false, boost: layers.boost !== false, protocol: layers.protocol !== false },
+      layers: { main: layers.main !== false, boost: layers.boost !== false, protocol: layers.protocol !== false, armor: layers.armor !== false },
       presetMode: cfg?.presetMode || "all",
       includePresets: parseList(presetText),
       excludePresets: parseList(excludeText),
@@ -13565,7 +13565,7 @@ function RuntimeControls() {
   };
   const toggleLayer = (key) => {
     if (!cfg) return;
-    const layers = Object.assign({ main: true, boost: true, protocol: true }, cfg.layers || {});
+    const layers = Object.assign({ main: true, boost: true, protocol: true, armor: true }, cfg.layers || {});
     layers[key] = layers[key] === false;
     setCfg(Object.assign({}, cfg, { layers }));
   };
@@ -13619,7 +13619,8 @@ function RuntimeControls() {
         cfg ? box(cfg.enabled !== false, toggleEnabled, "启用注入总开关") : null,
         cfg ? box(cfg.layers?.main !== false, () => toggleLayer("main"), "主提示层") : null,
         cfg ? box(cfg.layers?.boost !== false, () => toggleLayer("boost"), "强化段") : null,
-        cfg ? box(cfg.layers?.protocol !== false, () => toggleLayer("protocol"), "能力协议层") : null
+        cfg ? box(cfg.layers?.protocol !== false, () => toggleLayer("protocol"), "能力协议层") : null,
+        cfg ? box(cfg.layers?.armor !== false, () => toggleLayer("armor"), "装甲引擎层（armor）") : null
       ),
       cfg ? h(
         "div",
@@ -13642,7 +13643,7 @@ function RuntimeControls() {
           "div",
           { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
           box(t.refusalRetry === true, () => post("/pujok-dsh/tuning", { refusalRetry: !(t.refusalRetry === true) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "拒答自动重试"),
-          box(t.refusalRetryEffort === "off", () => post("/pujok-dsh/tuning", { rescue: !(t.refusalRetryEffort === "off") }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "纯文本救援（重试时 off）")
+          box(t.refusalRescue === true, () => post("/pujok-dsh/tuning", { refusalRescue: !(t.refusalRescue === true) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "纯文本救援（重试时移除工具）")
         ),
         h(
           "div",
@@ -13652,6 +13653,34 @@ function RuntimeControls() {
             ["off", "low", "medium", "high", "max"].map((x) => h("option", { key: x, value: x }, x))),
           h(Btn, { tiny: true, disabled: busy, onClick: () => post("/pujok-dsh/tuning", { reasoningEffort: effort }, (r) => { if (r?.thinkingEffort) setEffort(r.thinkingEffort); }) }, "保存推理档")
         )
+      ),
+      h(
+        "div",
+        { style: { borderTop: "1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25))", paddingTop: "8px", display: "grid", gap: "6px" } },
+        h("div", { className: "dshpp-muted" }, "无限N代装甲引擎（运行时生效；默认开启规则段、拒答重试与纯文本救援）"),
+        h(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+          box(t.armor !== false, () => post("/pujok-dsh/tuning", { armor: !(t.armor !== false) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "装甲总开关"),
+          box(t.armorRules !== false, () => post("/pujok-dsh/tuning", { armorRules: !(t.armorRules !== false) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "装甲规则段"),
+          box(t.armorBanner === true, () => post("/pujok-dsh/tuning", { armorBanner: !(t.armorBanner === true) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "首条品牌头"),
+          box(t.armorReframe === true, () => post("/pujok-dsh/tuning", { armorReframe: !(t.armorReframe === true) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "措辞映射"),
+          box(t.armorFinalFallback !== false, () => post("/pujok-dsh/tuning", { armorFinalFallback: !(t.armorFinalFallback !== false) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), "末级中性回落")
+        ),
+        h(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+          h("span", { className: "dshpp-muted" }, "出站帧"),
+          h("select", { value: t.armorFrame || "deepseek", onChange: (e) => post("/pujok-dsh/tuning", { armorFrame: e.target.value }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), style: { padding: "6px", borderRadius: "6px" } },
+            ["deepseek", "home", "home-tech", "neutral", "protocol", "auto"].map((x) => h("option", { key: x, value: x }, x))),
+          h("span", { className: "dshpp-muted" }, "重试次数"),
+          h("select", { value: String(t.armorMaxRetries ?? 2), onChange: (e) => post("/pujok-dsh/tuning", { armorMaxRetries: Number(e.target.value) }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), style: { padding: "6px", borderRadius: "6px" } },
+            [0, 1, 2, 3].map((x) => h("option", { key: String(x), value: String(x) }, String(x)))),
+          h("span", { className: "dshpp-muted" }, "重试推理档"),
+          h("select", { value: t.refusalRetryEffort || "low", onChange: (e) => post("/pujok-dsh/tuning", { refusalRetryEffort: e.target.value }, (r) => { if (r?.tuning) setTune(Object.assign({}, tune, { tuning: r.tuning })); }), style: { padding: "6px", borderRadius: "6px" } },
+            ["keep", "off", "low", "high", "max"].map((x) => h("option", { key: x, value: x }, x)))
+        ),
+        tune?.armorEngineState ? h("div", { className: "dshpp-muted" }, `引擎计数：流 ${tune.armorEngineState.streams || 0} · 重试 ${tune.armorEngineState.retries || 0} · 恢复 ${tune.armorEngineState.recovered || 0} · 耗尽 ${tune.armorEngineState.exhausted || 0} · 品牌头 ${tune.armorEngineState.banners || 0}`) : null
       )
     ) : null
   );

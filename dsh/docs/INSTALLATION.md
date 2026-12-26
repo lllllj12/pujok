@@ -1,6 +1,6 @@
 # 安装、升级与故障排查
 
-当前版本 **1.1.0**（Pujok 1.1.0，基于 dsh-purge Community 1.6.93；并入无限N代装甲引擎，见 docs/releases/1.1.0.md）
+当前版本 **1.1.1**（Pujok 1.1.0，基于 dsh-purge Community 1.6.93；并入无限N代装甲引擎，见 docs/releases/1.1.1.md）
 
 ## 安装前
 

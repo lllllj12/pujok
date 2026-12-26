@@ -1,6 +1,6 @@
 # pujok — one version, two hosts
 
-**DSH adapter Version 1.1.0 · build `PUJOK-1.1.0` · identifier `pujok`**
+**DSH adapter Version 1.1.1 · build `PUJOK-1.1.1` · identifier `pujok`**
 
 **ZCode adapter Version 1.0.24 · build `PUJOK-1.0.24`**
 
@@ -12,8 +12,8 @@ source tree:
 | **ZCode** (DeepSeek plugin host) | hooks + composer toggle + optional minimal proxy | top level: `plugin/`, `toggle/`, `install.py` |
 | **DeepSeek Harness (DSH)** | DSH plugin package: system-prompt injection, patch engine, update mirror, red-team tooling | `dsh/` |
 
-The **DSH adapter is now 1.1.0** (`PUJOK-1.1.0`) and has absorbed the 无限N代 armor engine from
-Antigravity-jailbreak v3.5.4 (see the 1.1.0 section below and [ATTRIBUTION.md](ATTRIBUTION.md)).
+The **DSH adapter is now 1.1.1** (`PUJOK-1.1.1`): 1.1.0 absorbed the 无限N代 armor engine from
+Antigravity-jailbreak v3.5.4; 1.1.1 adds the panel controls for it (see the 1.1.0 section below and [ATTRIBUTION.md](ATTRIBUTION.md)).
 The ZCode adapter files remain at 1.0.24 (`PUJOK-1.0.24`). Install only the adapter for the host
 you use.
 
@@ -27,7 +27,7 @@ Works on Windows / macOS / Linux with Python 3.10+ and Node.js 18+ (ZCode adapte
 > **non-commercial license** — those parts are NOT relicensed as MIT; see
 > [dsh/LEGAL.md](dsh/LEGAL.md) and [dsh/lib/armor/LICENSE-ANTIGRAVITY](dsh/lib/armor/LICENSE-ANTIGRAVITY).
 
-## DSH 1.1.0 — 无限N代 armor engine
+## DSH 1.1.x — 无限N代 armor engine (1.1.0 engine, 1.1.1 panel controls)
 
 - Runtime armor engine merged into the DSH adapter: `refusalRetry` and plain-text rescue `refusalRescue` **default ON**, retry effort `low`, two-stage recovery (retry 1 keeps armor + lowers effort; retry 2 strips armor and switches to the neutral frame), refusal detection on visible text **and** the reasoning trace, opt-in wording map (`armorReframe`, default off) and opt-in brand header (`armorBanner`, default off).
 - `pujok armor` / `pujok retry` CLI, `layers.armor` scope layer, `/pujok-dsh/armor-switch` layer report + counters, and `schemaVersion: 2` tuning migration are included. Full notes: [dsh/docs/releases/1.1.0.md](dsh/docs/releases/1.1.0.md).

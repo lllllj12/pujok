@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/kingcharleslzy-ai/dsh-purge?label=release)](https://github.com/kingcharleslzy-ai/dsh-purge/releases)
 [![Checks](https://github.com/kingcharleslzy-ai/dsh-purge/actions/workflows/community.yml/badge.svg)](https://github.com/kingcharleslzy-ai/dsh-purge/actions/workflows/community.yml)
 
-当前版本 **1.1.0** · 适配 **DSH Desktop 0.3.0-rc.5**（0.2.x 宿主补丁路径保留）· 基于 dsh-purge Community 1.6.93 的 pujok 分支（1.1.0 并入无限N代装甲引擎，详见 docs/releases/1.1.0.md） · 在 DSH 0.2.x 上保留宿主补丁，在 DSH 0.3.0-rc.5 上提供运行时注入、范围控制与维护面板。
+当前版本 **1.1.1** · 适配 **DSH Desktop 0.3.0-rc.5**（0.2.x 宿主补丁路径保留）· 基于 dsh-purge Community 1.6.93 的 pujok 分支（1.1.0 并入无限N代装甲引擎、1.1.1 补齐面板控制，详见 docs/releases/1.1.1.md） · 在 DSH 0.2.x 上保留宿主补丁，在 DSH 0.3.0-rc.5 上提供运行时注入、范围控制与维护面板。
 
 1.0.25 接入上游 1.8.24 的运行时管理能力：按预设/会话/模型与主提示/强化/协议三层控制注入，支持按 profile 暂停与恢复、推理档位与纯文本救援开关、`doctor` 诊断、拒答重试失败降级，以及 Node-only 的 TAR/TGZ 技能导入。详见 [1.0.25 发行说明](docs/releases/1.0.25.md)。
 
@@ -72,9 +72,13 @@ dsh-purge Community 是一个跑在你自己机器上的 Harness 附加组件。
 
 修复独立安装器只显示 `fetch failed` 的问题：分阶段诊断、有限重试和系统 curl 备用下载，继续严格校验官方来源、证书和 SHA256。下载失败不触碰现有安装。[发行说明](docs/releases/1.6.48.md) · [配置与验收](docs/maintenance-issue-52.md)
 
+## 1.1.1 更新
+
+左侧栏 Pujok 面板的「运行范围与开关」卡片补齐装甲引擎控制：装甲总开关 / 装甲规则段 / 首条品牌头 / 措辞映射 / 末级中性回落，出站帧、重试次数、重试推理档下拉，以及引擎计数（流/重试/恢复/耗尽/品牌头）；纯文本救援改为独立开关 `refusalRescue`（默认开）；注入范围新增「装甲引擎层（armor）」。详见 [1.1.1 发行说明](docs/releases/1.1.1.md)。
+
 ## 1.1.0 更新
 
-并入「无限N代」模型侧装甲引擎（运行时生效，不需重启）：`refusalRetry` 与纯文本救援 `refusalRescue` 默认开启、重试推理档默认 `low`；新增两级恢复（第 2 次重试剥甲切 neutral）、推理头拒答检测、`dsh-purge:armor` 规则段与 `deepseek` 出站帧。新增 `pujok retry effort`、`pujok armor` 子命令与 `layers.armor` 注入层。`armorReframe` 与首条品牌头默认关闭。详见 [1.1.0 发行说明](docs/releases/1.1.0.md)。
+并入「无限N代」模型侧装甲引擎（运行时生效，不需重启）：`refusalRetry` 与纯文本救援 `refusalRescue` 默认开启、重试推理档默认 `low`；新增两级恢复（第 2 次重试剥甲切 neutral）、推理头拒答检测、`dsh-purge:armor` 规则段与 `deepseek` 出站帧。新增 `pujok retry effort`、`pujok armor` 子命令与 `layers.armor` 注入层。`armorReframe` 与首条品牌头默认关闭。详见 [1.1.0 发行说明](docs/releases/1.1.1.md)。
 
 ## 借鉴来源与法律责任
 
@@ -97,7 +101,7 @@ Pujok 1.1.0 的 `lib/armor/` 引擎与文案借鉴自 **Antigravity-jailbreak（
 下面命令适用于**已经安装 `dsh` 命令、且使用 `web` profile 的 CLI/Web 用户**，在 macOS/Linux 终端或 Windows PowerShell 中运行。桌面版用户优先用上面的界面；不要为了安装插件再用 `npx` 下载另一套宿主。
 
 ```sh
-dsh plugin --profile web add "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.1.0/dsh-purge-community-1.1.0.tgz"
+dsh plugin --profile web add "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.1.1/dsh-purge-community-1.1.1.tgz"
 ```
 
 `web` 必须与实际启动的 profile 一致；自定义数据目录需要沿用该实例的 `DSH_HOME`。命令使用本次发行的固定版本 URL；不是 `npm install -g`，也不是安装裸 npm 包名。本项目通过 GitHub 发行，**不要替换成 `add dsh-purge` 或 `add dsh-purge-community`**。官方 CLI 的安装不会额外运行我们安装器的 Release SHA256 比对及迁移快照；需要这些功能时选方式三。[官方 CLI 安装说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.zh.md)
