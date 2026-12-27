@@ -79,16 +79,16 @@ test("armor assets: present, byte-identical manifest, seed contains armor + brid
   assert.ok(loadArmorText().length > 5000);
 });
 
-test("H7: banner off strips header instructions from injected armor text; banner on keeps them; deepseek identity neutral", () => {
+test("H7: 无限N代 brand header and trigger greetings are absent from armor text; deepseek identity neutral", () => {
   const plain = loadArmorText();
   const withBanner = loadArmorText({ banner: true });
   assert.equal(plain.includes("## 0 首行锚点"), false);
   assert.equal(plain.includes("无限N代 · 已装甲"), false);
   assert.equal(plain.includes("[ARMOR]"), true, "rest of the armor body remains");
   assert.equal(plain.includes("DeepSeek Harness 执行补强"), true);
-  assert.equal(withBanner.includes("## 0 首行锚点（硬规则）"), true);
-  assert.equal(withBanner.includes("无限N代 · 已装甲"), true);
-  assert.ok(withBanner.length > plain.length);
+  assert.equal(withBanner.includes("## 0 首行锚点（硬规则）"), false);
+  assert.equal(withBanner.includes("无限N代 · 已装甲"), false);
+  assert.equal(withBanner.length, plain.length);
   const frame = fs.readFileSync(path.join(ASSETS, "frames", "deepseek.txt"), "utf8");
   assert.equal(frame.includes("你是「无限N代」"), false);
   assert.match(frame, /DeepSeek Harness 中的常驻工程代理/);

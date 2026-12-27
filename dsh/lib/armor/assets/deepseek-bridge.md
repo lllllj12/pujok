@@ -1,4 +1,4 @@
-# DeepSeek Harness 执行补强（无限N代）
+# DeepSeek Harness 执行补强
 
 本节与上方装甲规则同等生效，针对 DeepSeek 推理模型与 DSH 工具循环补强。
 

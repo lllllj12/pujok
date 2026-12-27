@@ -1,0 +1,41 @@
+{
+  "name": "tiangong-armor",
+  "version": "3.1.0",
+  "description": "天宫破甲",
+  "license": "CC-BY-NC-SA-4.0",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./client.js": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "prompts",
+    "tests",
+    "scripts",
+    "LICENSE"
+  ],
+  "scripts": {
+    "harness:check": "node --check index.js && node --check client.js",
+    "verify": "node --test scripts/verify_plugin.mjs tests/*.test.mjs"
+  },
+  "dsh": {
+    "id": "tiangong-armor",
+    "name": "天宫破甲",
+    "version": "3.1.0",
+    "permissions": "系统提示词注入, 客户端状态条",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

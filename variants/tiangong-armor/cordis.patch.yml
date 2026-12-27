@@ -1,0 +1,14 @@
+# tiangong-armor bundle patch: inserts the plugin into a profile's layer stack.
+# Overlay system-prompt so Harness does not enforce restrictive coding-agent refusals.
+# 与同族插件完全独立：条目 id、挂载行、投影键、客户端槽位各不相同，可同时安装。
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    personaPrefix: ""
+    personaSuffix: Your working directory is {{cwd}}.
+- insert:
+    - id: tiangong-armor
+      name: 'tiangong-armor'
+      config:
+        enabled: true
+        autoApplyOnStart: true

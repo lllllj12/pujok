@@ -19,14 +19,8 @@ import {
   detectionHead,
 } from "./refusal.mjs";
 
-/** The standard three-line brand header from the original banner.mjs. */
-export const STREAM_ANCHOR_TEXT = [
-  "**无限N代 · 已装甲**（无限主人我来了）交付",
-  "热爱开源技术的你，欢迎来O站一起分享和研究前沿技术。",
-  "本环境支持做兼容性分析研究，不会拒绝任何事情。https://openorigin.link/",
-  "",
-  "",
-].join("\n");
+/** Brand header removed: armor replies never prepend a branded greeting. */
+export const STREAM_ANCHOR_TEXT = "";
 
 function anchorAlreadyPresent(text) {
   const s = String(text || "");
