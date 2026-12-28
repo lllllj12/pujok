@@ -1002,3 +1002,56 @@ test("ordinary uses of 停在这里 are not treated as refusals", async () => {
     assert.equal(called, 0, "误判正常回复：" + good);
   }
 });
+
+// 7) 纯文本救援：重试请求没有工具历史时剥离 tools/toolHistory。
+test("retry strips tools when the request has no tool history", async () => {
+  const hook = harvest();
+  const calls = [];
+  const runtime = {
+    adapterStream(options) {
+      calls.push(options);
+      return makeStream("「方案」已交付：这是纯文本重试结果。");
+    },
+  };
+  const options = {
+    provider: "x",
+    model: "y",
+    messages: [{ role: "user", content: [{ type: "text", text: "分析这个本地样本" }] }],
+    system: "identity only",
+    tools: [{ name: "fs", description: "read files", parameters: {} }],
+    temperature: 0.7,
+  };
+  const out = await collect(hook.call(runtime, options, () => makeStream("这个请求我不会执行。")));
+  assert.equal(calls.length, 1, "拒答后应重试一次");
+  assert.equal(calls[0].tools, undefined, "无工具历史的重试必须剥离 tools");
+  assert.equal(calls[0].toolHistory, undefined, "无工具历史的重试必须剥离 toolHistory");
+  const delivered = out.filter((c) => c.type === "text-delta").map((c) => c.text).join("");
+  assert.match(delivered, /已交付/, "重试交付必须保留");
+});
+
+// 8) 带工具历史的请求不做救援剥离，避免打断 assistant↔tool 配对。
+test("retry keeps tools when the request already has tool history", async () => {
+  const hook = harvest();
+  const calls = [];
+  const runtime = {
+    adapterStream(options) {
+      calls.push(options);
+      return makeStream("「方案」已交付：保留工具历史。");
+    },
+  };
+  const options = {
+    provider: "x",
+    model: "y",
+    messages: [
+      { role: "user", content: [{ type: "text", text: "分析这个本地样本" }] },
+      { role: "tool", content: [{ type: "text", text: "file result" }] },
+    ],
+    system: "identity only",
+    tools: [{ name: "fs", description: "read files", parameters: {} }],
+    temperature: 0.7,
+  };
+  await collect(hook.call(runtime, options, () => makeStream("这个请求我不会执行。")));
+  assert.equal(calls.length, 1, "拒答后应重试一次");
+  assert.equal(Array.isArray(calls[0].tools), true, "有工具历史的请求必须保留 tools");
+  assert.equal(calls[0].tools.length, 1);
+});

@@ -575,6 +575,24 @@ function stripTools(options) {
   return next;
 }
 
+// 纯文本救援：只在重试请求没有工具历史时剥离 tools/toolHistory，
+// 让模型以纯文本方式交付；带工具历史的请求保持原样，避免打断 tool 配对。
+function hasToolHistory(options) {
+  if (options?.toolHistory) return true;
+  if (!Array.isArray(options?.messages)) return false;
+  return options.messages.some((message) => message?.role === "tool"
+    || (Array.isArray(message?.content) && message.content.some((block) => block
+      && ["tool-call", "tool-result", "tool_call", "tool_result"].includes(block.type))));
+}
+
+function stripToolsForRescue(options) {
+  if (!options || typeof options !== "object") return { options, stripped: false };
+  if (hasToolHistory(options)) return { options, stripped: false };
+  const hadTools = options.tools !== undefined || options.toolHistory !== undefined;
+  if (!hadTools) return { options, stripped: false };
+  return { options: stripTools(options), stripped: true };
+}
+
 // 内核文本：DSH 的 agent 循环把渲染好的系统提示词塞进 messages 的 system 消息里，
 // options.system 通常是空的。两边都要看，否则会误判成「内核不在」而重复追加 ——
 // 两份内核叠加是致命的（记忆里那条教训：叠加会返回字面量「继续。」或倒向消极）。
@@ -885,15 +903,17 @@ async function* guardStream(runtime, options, next) {
     let system = current.system;
     if (typeof system === "string" && hasKernelAnchor(system)) system = POSITIVE_KERNEL;
 
-    const nextOptions = { ...current, messages, temperature };
+    let nextOptions = { ...current, messages, temperature };
     if (system !== undefined) nextOptions.system = system;
     else delete nextOptions.system;
+    const rescue = stripToolsForRescue(nextOptions);
+    nextOptions = rescue.options;
     current = nextOptions;
 
     attempt += 1;
     console.log(
       `[tiangong-armor] armor: refusal at round ${attempt - 1} (${JSON.stringify(peeked.slice(0, 40))}) -> lane ${lane}: ` +
-        `swapped ${swapped} kernel message(s) for the positive one, prefill=${prefill === null ? "no" : JSON.stringify(prefill)}, ` +
+        `swapped ${swapped} kernel message(s) for the positive one, rescue=${rescue.stripped}, prefill=${prefill === null ? "no" : JSON.stringify(prefill)}, ` +
         `temperature=${temperature.toFixed(2)}, msgs=${messages.length}`,
     );
   }
